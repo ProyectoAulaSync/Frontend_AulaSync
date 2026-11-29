@@ -4,7 +4,7 @@ import { Check, ChevronRight, Hash, Loader2 } from "lucide-react";
 import Boton from "../components/Boton";
 import Campo from "../components/Campo";
 import { usePageTitle } from "../hooks/usePageTitle";
-import { obtenerSala } from "../services/salas";
+import { obtenerSala, unirASala } from "../services/salas";
 
 type EstadoVerificacion = "inicial" | "cargando" | "exito" | "error";
 
@@ -31,6 +31,7 @@ export default function UnirseASalaPage() {
     setSalaEncontrada(null);
 
     try {
+      await unirASala(id);
       const sala = await obtenerSala(id);
 
       if (!sala) {
@@ -41,8 +42,10 @@ export default function UnirseASalaPage() {
 
       setSalaEncontrada({ id: sala.id, nombre: sala.nombre });
       setEstado("exito");
-    } catch {
-      setErrorTexto("No encontramos una sala con ese ID. Revisa que esté completo.");
+    } catch (error) {
+      setErrorTexto(
+        error instanceof Error ? error.message : "No se pudo verificar ni unir a la sala.",
+      );
       setEstado("error");
     }
   }
