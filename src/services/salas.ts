@@ -70,6 +70,7 @@ export type MiembroSala = {
   nombre: string;
   username: string;
   esAnfitrion: boolean;
+  esSilenciado?: boolean;
 };
 
 export async function unirASala(roomId: string, signal?: AbortSignal): Promise<{ roomId: string; uid: string }> {
@@ -93,9 +94,9 @@ export async function sacarMiembro(roomId: string, uid: string, signal?: AbortSi
   );
 }
 
-export async function toggleSilenciarMiembro(roomId: string, uid: string, silenciado: boolean, signal?: AbortSignal): Promise<void> {
+export async function toggleSilenciarMiembro(roomId: string, uid: string, muted: boolean, signal?: AbortSignal): Promise<void> {
   await peticion<void>(
-    `/api/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(uid)}/silenciar`,
-    { metodo: "PATCH", cuerpo: { silenciado }, conSesion: true, signal },
+    `/api/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(uid)}/mute`,
+    { metodo: "PATCH", cuerpo: { muted }, conSesion: true, signal },
   );
 }

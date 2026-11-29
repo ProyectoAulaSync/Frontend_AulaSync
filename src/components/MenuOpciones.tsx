@@ -1,9 +1,11 @@
 import { MoreVertical } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 type OpcionMenu = {
   texto: string;
   onClick: () => void;
+  icono?: ReactNode;
 };
 
 export default function MenuOpciones({ opciones }: { opciones: OpcionMenu[] }) {
@@ -77,6 +79,7 @@ export default function MenuOpciones({ opciones }: { opciones: OpcionMenu[] }) {
               }}
               className="w-full flex items-center gap-2 px-4 py-2 text-sm text-ink hover:bg-surface-alt transition-colors duration-150 ease-out"
             >
+              {opcion.icono && <span aria-hidden="true" className="shrink-0">{opcion.icono}</span>}
               {opcion.texto}
             </button>
           ))}
