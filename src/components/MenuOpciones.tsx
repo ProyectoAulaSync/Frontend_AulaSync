@@ -12,20 +12,25 @@ export default function MenuOpciones({ opciones }: { opciones: OpcionMenu[] }) {
   const [abierto, setAbierto] = useState(false);
   const [posicion, setPosicion] = useState<{ top: number; left: number } | null>(null);
 
-  const abrir = useCallback((e: React.MouseEvent) => {
+  const cerrar = useCallback(() => {
+    setAbierto(false);
+    setPosicion(null);
+  }, []);
+
+  const alternar = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
+    if (abierto) {
+      cerrar();
+      return;
+    }
+
     const btn = btnRef.current;
     if (btn) {
       const rect = btn.getBoundingClientRect();
       setPosicion({ top: rect.bottom + 6, left: rect.right - 160 });
     }
     setAbierto(true);
-  }, []);
-
-  const cerrar = useCallback(() => {
-    setAbierto(false);
-    setPosicion(null);
-  }, []);
+  }, [abierto, cerrar]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -33,16 +38,25 @@ export default function MenuOpciones({ opciones }: { opciones: OpcionMenu[] }) {
         cerrar();
       }
     }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") cerrar();
+    }
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, [cerrar]);
 
   return (
     <div ref={ref} className="relative inline-block">
       <button
         ref={btnRef}
-        onClick={abrir}
-        className="btn btn[data-modal-close] p-0"
+        onClick={alternar}
+        className="btn p-0"
+        aria-expanded={abierto}
+        aria-haspopup="menu"
         aria-label="Más opciones"
       >
         <MoreVertical aria-hidden="true" className="h-5 w-5" />
@@ -51,10 +65,12 @@ export default function MenuOpciones({ opciones }: { opciones: OpcionMenu[] }) {
         <div
           className="fixed w-48 rounded-xl border border-border-decor bg-white shadow-[0_10px_25px_-5px_rgba(0,0,0,0.15)] py-2 z-60"
           style={{ top: `${posicion.top}px`, left: `${posicion.left}px` }}
+          role="menu"
         >
           {opciones.map((opcion, i) => (
             <button
               key={i}
+              role="menuitem"
               onClick={() => {
                 opcion.onClick();
                 cerrar();

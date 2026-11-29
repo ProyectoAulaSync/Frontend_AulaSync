@@ -1,66 +1,103 @@
-import { useParams, useNavigate } from "react-router-dom";
-import { useRef, useState, useEffect } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { Socket } from "socket.io-client";
+import {
+  AlertCircle,
+  ChevronDown,
+  LogOut,
+  MicOff,
+  RotateCw,
+  Send,
+  Settings,
+  Users,
+  X,
+} from "lucide-react";
 import Boton from "../components/Boton";
 import Campo from "../components/Campo";
 import Cargando from "../components/Cargando";
-import { CircleAlert, CircleCheck, Home, User, LogOut, X, Wifi, Send, MicOff } from "lucide-react";
+import MenuOpciones from "../components/MenuOpciones";
+import MensajeChat from "../components/MensajeChat";
+import SkeletonMensajes from "../components/SkeletonMensaje";
 import { useAuth } from "../hooks/useAuth";
-import { conectar, desconectar } from "../services/realtime";
-import { obtenerSala, listarMiembros, sacarMiembro, toggleSilenciarMiembro, type MiembroSala } from "../services/salas";
-import { obtenerHistorialMensajes } from "../services/api";
-import type { Sala } from "../types/sala";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { useToast } from "../hooks/useToast";
-import SkeletonMensajes from "../components/SkeletonMensaje";
-import MensajeChat from "../components/MensajeChat";
-import { obtenerMateria } from "../lib/materias";
 import { esAnfitrion } from "../lib/salas";
-import MenuOpciones from "../components/MenuOpciones";
+import { obtenerMateria } from "../lib/materias";
+import { obtenerHistorialMensajes, type MensajeApi } from "../services/api";
+import { desconectar, conectar } from "../services/realtime";
+import {
+  actualizarSala,
+  eliminarSala,
+  listarMiembros,
+  obtenerSala,
+  sacarMiembro,
+  toggleSilenciarMiembro,
+  type MiembroSala,
+} from "../services/salas";
+import type { Sala } from "../types/sala";
 
-type ChatEstado =
-  | { tipo: "cargando" }
-  | { tipo: "activo"; mensajes: MensajeChatData[] }
-  | { tipo: "error"; mensaje: string; mensajes: MensajeChatData[] }
-  | { tipo: "reconexion"; mensajes: MensajeChatData[] }
-  | { tipo: "mensajes-vacios" };
-
+type MiembroSalaConEstado = MiembroSala & { silenciado?: boolean };
+type ParticipanteOnline = {
+  uid: string;
+  nombre: string;
+  username: string;
+  device: string;
+};
 type MensajeChatData = {
   id: string;
+  autorId: string;
   nombre: string;
   hora: string;
   texto: string;
 };
-
-const CHAT_STORAGE_KEY = (roomId: string) => `aulasync:chat:${roomId}`;
-
-function cargarMensajesLocales(roomId: string): MensajeChatData[] {
-  try {
-    const raw = window.localStorage.getItem(CHAT_STORAGE_KEY(roomId));
-    if (!raw) return [];
-    const datos = JSON.parse(raw);
-    return Array.isArray(datos) ? datos : [];
-  } catch {
-    return [];
-  }
-}
-
-function guardarMensajesLocales(roomId: string, mensajes: MensajeChatData[]): void {
-  try {
-    window.localStorage.setItem(CHAT_STORAGE_KEY(roomId), JSON.stringify(mensajes));
-  } catch {
-    // Silencioso: si no se puede guardar, el chat sigue funcionando sin caché
-  }
-}
-
+type ChatEstado =
+  | { tipo: "cargando"; roomId: string }
+  | { tipo: "activo"; roomId: string; mensajes: MensajeChatData[] }
+  | { tipo: "error"; roomId: string; mensaje: string; mensajes: MensajeChatData[] };
 type EstadoSala =
   | { tipo: "cargando" }
   | { tipo: "error"; id: string; noEncontrada: boolean }
-  | { tipo: "lista"; id: string; sala: Sala; materia: string | null };
+  | { tipo: "lista"; id: string; sala: Sala };
+type ErrorRealtime = { code?: string; message?: string; roomId?: string };
+type DatosSalaUnida = { roomId: string; participants: ParticipanteOnline[] };
 
-function formatearHora(fecha: Date): string {
+function formatearHora(valor: unknown): string {
+  let fecha: Date | null = null;
+
+  if (valor instanceof Date) {
+    fecha = valor;
+  } else if (typeof valor === "string" || typeof valor === "number") {
+    fecha = new Date(valor);
+  } else if (valor && typeof valor === "object") {
+    const timestamp = valor as {
+      _seconds?: unknown;
+      seconds?: unknown;
+      toDate?: () => Date;
+    };
+    if (typeof timestamp.toDate === "function") {
+      fecha = timestamp.toDate();
+    } else {
+      const segundos = timestamp._seconds ?? timestamp.seconds;
+      if (typeof segundos === "number" && Number.isFinite(segundos)) {
+        fecha = new Date(segundos * 1000);
+      }
+    }
+  }
+
+  if (!fecha || Number.isNaN(fecha.getTime())) return "00:00";
   const horas = fecha.getHours().toString().padStart(2, "0");
   const minutos = fecha.getMinutes().toString().padStart(2, "0");
   return `${horas}:${minutos}`;
+}
+
+function mapearMensaje(mensaje: MensajeApi): MensajeChatData {
+  return {
+    id: mensaje.id,
+    autorId: mensaje.autorId,
+    nombre: mensaje.autorNombre,
+    hora: formatearHora(mensaje.createdAt),
+    texto: mensaje.texto,
+  };
 }
 
 export default function SalaPage() {
@@ -68,636 +105,668 @@ export default function SalaPage() {
   const navigate = useNavigate();
   const { perfil } = useAuth();
   const uidPerfil = perfil?.uid;
+  const { mostrarAviso } = useToast();
   const [estadoSala, setEstadoSala] = useState<EstadoSala>({ tipo: "cargando" });
-  const [chat, setChat] = useState<ChatEstado>({ tipo: "cargando" });
-  const [socket, setSocket] = useState<any>(null);
+  const [chat, setChat] = useState<ChatEstado>({ tipo: "cargando", roomId: "" });
   const [textoMensaje, setTextoMensaje] = useState("");
-  const [miembros, setMiembros] = useState<MiembroSala[]>([]);
-  const [cargandoMiembros, setCargandoMiembros] = useState(false);
+  const [miembros, setMiembros] = useState<MiembroSalaConEstado[]>([]);
+  const [cargandoMiembros, setCargandoMiembros] = useState(true);
   const [participantesSilenciados, setParticipantesSilenciados] = useState<Set<string>>(new Set());
+  const [presenciaSala, setPresenciaSala] = useState<{ roomId: string; participantes: ParticipanteOnline[] }>({
+    roomId: "",
+    participantes: [],
+  });
+  const [salaConectadaId, setSalaConectadaId] = useState<string | null>(null);
+  const [errorRealtimeSala, setErrorRealtimeSala] = useState<{ roomId: string; mensaje: string } | null>(null);
+  const [mostrarParticipantes, setMostrarParticipantes] = useState(false);
+  const [mostrarAjustes, setMostrarAjustes] = useState(false);
   const [mostrarConfirmacionSalida, setMostrarConfirmacionSalida] = useState(false);
+  const [intentoSala, setIntentoSala] = useState(0);
+  const [intentoChat, setIntentoChat] = useState(0);
+  const socketRef = useRef<Socket | null>(null);
   const mensajesRef = useRef<MensajeChatData[]>([]);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const idSalaCargada = estadoSala.tipo === "lista" ? estadoSala.id : null;
 
   usePageTitle("Sala");
 
-  const { mostrarAviso } = useToast();
-
   useEffect(() => {
     if (!id) return;
+    const roomId = id;
 
     const controlador = new AbortController();
-    obtenerSala(id, controlador.signal)
-      .then(async (sala) => {
-        setEstadoSala({
-          tipo: "lista",
-          id,
-          sala,
-          materia: uidPerfil ? sala.nombre : null,
-        });
+
+    async function cargarSala() {
+      try {
+        const sala = await obtenerSala(roomId, controlador.signal);
+        setEstadoSala({ tipo: "lista", id: roomId, sala });
+        setCargandoMiembros(true);
+
         try {
-          setCargandoMiembros(true);
-          const listaMiembros = await listarMiembros(id, controlador.signal);
-          // El anfitrión no siempre está en la subcolección 'members'; agregarlo si falta
+          const listaMiembros = await listarMiembros(roomId, controlador.signal) as MiembroSalaConEstado[];
           const anfitrionId = sala.anfitrionId;
-          const anfitrionYaEsta = anfitrionId ? listaMiembros.some((m) => m.uid === anfitrionId) : false;
-          const miembrosConAnfitrion = anfitrionYaEsta || !anfitrionId
-            ? listaMiembros
-            : [
+          const anfitrionYaEsta = listaMiembros.some((miembro) => miembro.uid === anfitrionId);
+          const miembrosCompletos = anfitrionId && !anfitrionYaEsta
+            ? [
                 ...listaMiembros,
                 {
                   uid: anfitrionId,
-                  nombre: perfil?.username ?? anfitrionId,
-                  username: perfil?.username ?? anfitrionId,
+                  nombre: anfitrionId === uidPerfil
+                    ? `${perfil?.nombres ?? ""} ${perfil?.apellidos ?? ""}`.trim() || anfitrionId
+                    : anfitrionId,
+                  username: anfitrionId === uidPerfil ? perfil?.username ?? anfitrionId : anfitrionId,
                   esAnfitrion: true,
-                } as MiembroSala,
-              ];
-          setMiembros(miembrosConAnfitrion);
-          setParticipantesSilenciados(new Set());
-        } catch {
-          // No bloquear la vista si falla la carga de miembros
+                  silenciado: false,
+                },
+              ]
+            : listaMiembros;
+
+          setMiembros(miembrosCompletos);
+          setParticipantesSilenciados(
+            new Set(miembrosCompletos.filter((miembro) => miembro.silenciado).map((miembro) => miembro.uid)),
+          );
+        } catch (error) {
+          if (controlador.signal.aborted) return;
+          mostrarAviso(error instanceof Error ? error.message : "No se pudieron cargar los participantes.", "info");
         } finally {
-          setCargandoMiembros(false);
+          if (!controlador.signal.aborted) setCargandoMiembros(false);
         }
-      })
-      .catch((error: unknown) => {
+      } catch (error) {
         if (controlador.signal.aborted) return;
         setEstadoSala({
           tipo: "error",
-          id,
+          id: roomId,
           noEncontrada: error instanceof Error && error.message === "Not found",
         });
+      }
+    }
+
+    void cargarSala();
+    return () => controlador.abort();
+  }, [id, uidPerfil, perfil?.nombres, perfil?.apellidos, perfil?.username, intentoSala, mostrarAviso]);
+
+  useEffect(() => {
+    if (estadoSala.tipo !== "lista" || !idSalaCargada) return;
+
+    const roomId = idSalaCargada;
+    const controlador = new AbortController();
+    const socket = conectar(roomId);
+    socketRef.current = socket;
+    mensajesRef.current = [];
+
+    const obtenerMensajesActuales = () =>
+      mensajesRef.current;
+
+    const incorporarMensaje = (mensaje: MensajeApi) => {
+      const nuevoMensaje = mapearMensaje(mensaje);
+      setChat((anterior) => {
+        const estadoAnterior = anterior.roomId === roomId
+          ? anterior
+          : { tipo: "cargando" as const, roomId };
+        const actuales = estadoAnterior.tipo === "activo" || estadoAnterior.tipo === "error"
+          ? estadoAnterior.mensajes
+          : obtenerMensajesActuales();
+        if (actuales.some((actual) => actual.id === nuevoMensaje.id)) return estadoAnterior;
+
+        const actualizados = [...actuales, nuevoMensaje];
+        mensajesRef.current = actualizados;
+        return { tipo: "activo", roomId, mensajes: actualizados };
       });
+    };
+
+    const onSalaUnida = (datos: DatosSalaUnida) => {
+      if (datos.roomId !== roomId) return;
+      const participantesUnicos = new Map(datos.participants.map((participante) => [participante.uid, participante]));
+      setPresenciaSala({ roomId, participantes: [...participantesUnicos.values()] });
+    };
+    const onUsuarioUnido = (participante: ParticipanteOnline & { roomId: string }) => {
+      if (participante.roomId !== roomId) return;
+      setPresenciaSala((anterior) => ({
+        roomId,
+        participantes: [
+          ...(anterior.roomId === roomId ? anterior.participantes : [])
+            .filter((actual) => actual.uid !== participante.uid),
+          participante,
+        ],
+      }));
+    };
+    const onUsuarioSalio = (participante: ParticipanteOnline & { roomId: string }) => {
+      if (participante.roomId !== roomId) return;
+      setPresenciaSala((anterior) => ({
+        roomId,
+        participantes: (anterior.roomId === roomId ? anterior.participantes : [])
+          .filter((actual) => actual.uid !== participante.uid),
+      }));
+    };
+    const onMensaje = (mensaje: MensajeApi) => {
+      if (mensaje.roomId !== roomId) return;
+      incorporarMensaje(mensaje);
+    };
+    const onSalaEliminada = (datos: { roomId: string; message: string }) => {
+      if (datos.roomId !== roomId) return;
+      mostrarAviso(datos.message || "La sala fue eliminada por el anfitrión.", "info");
+      navigate("/panel");
+    };
+    const onErrorSala = (error: ErrorRealtime) => {
+      if (error.roomId && error.roomId !== roomId) return;
+      const mensaje = error.message || "No se pudo completar la operación en la sala.";
+      setErrorRealtimeSala({ roomId, mensaje });
+      mostrarAviso(mensaje, "info");
+    };
+    const onErrorChat = (error: ErrorRealtime) => {
+      if (error.roomId && error.roomId !== roomId) return;
+      const mensaje = error.message || "No se pudo enviar el mensaje.";
+      if (/mute|silenc/i.test(`${error.code ?? ""} ${mensaje}`) && uidPerfil) {
+        setParticipantesSilenciados((actuales) => new Set(actuales).add(uidPerfil));
+      }
+      mostrarAviso(mensaje, "info");
+    };
+    const onConnect = () => {
+      setSalaConectadaId(roomId);
+      setErrorRealtimeSala(null);
+      socket?.emit("room:join", { roomId });
+    };
+    const onDisconnect = () => {
+      setSalaConectadaId((actual) => actual === roomId ? null : actual);
+    };
+    const onConnectError = (error: Error) => {
+      const mensaje = error.message || "No se pudo conectar con la sala.";
+      setSalaConectadaId((actual) => actual === roomId ? null : actual);
+      setErrorRealtimeSala({ roomId, mensaje });
+      mostrarAviso(mensaje, "info");
+    };
+
+    if (socket) {
+      socket.on("room:joined", onSalaUnida);
+      socket.on("room:user-joined", onUsuarioUnido);
+      socket.on("room:user-left", onUsuarioSalio);
+      socket.on("chat:message", onMensaje);
+      socket.on("room:deleted", onSalaEliminada);
+      socket.on("room:error", onErrorSala);
+      socket.on("chat:error", onErrorChat);
+      socket.on("connect", onConnect);
+      socket.on("disconnect", onDisconnect);
+      socket.on("connect_error", onConnectError);
+      if (socket.connected) onConnect();
+    } else {
+      const mensaje = "No está disponible la conexión en tiempo real de esta sala.";
+      mostrarAviso(mensaje, "info");
+    }
+
+    void obtenerHistorialMensajes(roomId, controlador.signal)
+      .then((historial) => {
+        const mensajesHistorial = historial.map(mapearMensaje);
+        setChat((anterior) => {
+          const estadoAnterior = anterior.roomId === roomId
+            ? anterior
+            : { tipo: "cargando" as const, roomId };
+          const mensajesEnTiempoReal = estadoAnterior.tipo === "activo" || estadoAnterior.tipo === "error"
+            ? estadoAnterior.mensajes
+            : obtenerMensajesActuales();
+          const idsHistorial = new Set(mensajesHistorial.map((mensaje) => mensaje.id));
+          const combinados = [
+            ...mensajesHistorial,
+            ...mensajesEnTiempoReal.filter((mensaje) => !idsHistorial.has(mensaje.id)),
+          ];
+          mensajesRef.current = combinados;
+          return { tipo: "activo", roomId, mensajes: combinados };
+        });
+      })
+      .catch((error: unknown) => {
+        if (controlador.signal.aborted) return;
+        const mensaje = error instanceof Error ? error.message : "No se pudo cargar el historial.";
+        setChat((anterior) => {
+          const estadoAnterior = anterior.roomId === roomId
+            ? anterior
+            : { tipo: "cargando" as const, roomId };
+          const mensajes = estadoAnterior.tipo === "activo" || estadoAnterior.tipo === "error"
+            ? estadoAnterior.mensajes
+            : obtenerMensajesActuales();
+          return { tipo: "error", roomId, mensaje, mensajes };
+        });
+      });
+
     return () => {
       controlador.abort();
+      socket?.emit("room:leave", { roomId });
+      socket?.off("room:joined", onSalaUnida);
+      socket?.off("room:user-joined", onUsuarioUnido);
+      socket?.off("room:user-left", onUsuarioSalio);
+      socket?.off("chat:message", onMensaje);
+      socket?.off("room:deleted", onSalaEliminada);
+      socket?.off("room:error", onErrorSala);
+      socket?.off("chat:error", onErrorChat);
+      socket?.off("connect", onConnect);
+      socket?.off("disconnect", onDisconnect);
+      socket?.off("connect_error", onConnectError);
+      if (socketRef.current === socket) socketRef.current = null;
       desconectar();
-      setSocket(null);
     };
-  }, [id, uidPerfil]);
+  }, [
+    estadoSala.tipo,
+    idSalaCargada,
+    intentoChat,
+    mostrarAviso,
+    navigate,
+    uidPerfil,
+  ]);
 
   useEffect(() => {
-    if (estadoSala.tipo !== "lista" || !estadoSala.sala) return;
+    const contenedor = messagesContainerRef.current;
+    if (contenedor) contenedor.scrollTop = contenedor.scrollHeight;
+  }, [chat]);
 
-    // Mostrar mensajes locales inmediatamente para evitar parpadeo
-    const mensajesLocales = cargarMensajesLocales(id!);
-    if (mensajesLocales.length > 0) {
-      setChat({ tipo: "activo", mensajes: mensajesLocales });
-    }
+  const sala = estadoSala.tipo === "lista" ? estadoSala.sala : null;
+  const esLaPersonaAnfitriona = Boolean(sala && uidPerfil && esAnfitrion(sala, uidPerfil));
+  const estaUsuarioActualSilenciado = Boolean(uidPerfil && participantesSilenciados.has(uidPerfil));
+  const participantesEnLinea = presenciaSala.roomId === idSalaCargada ? presenciaSala.participantes : [];
+  const socketConectado = Boolean(idSalaCargada && salaConectadaId === idSalaCargada);
+  const errorRealtime = errorRealtimeSala?.roomId === idSalaCargada ? errorRealtimeSala.mensaje : null;
+  const chatActual: ChatEstado = chat.roomId === idSalaCargada
+    ? chat
+    : { tipo: "cargando", roomId: idSalaCargada ?? "" };
+  const mensajes = chatActual.tipo === "activo" || chatActual.tipo === "error" ? chatActual.mensajes : [];
+  const participantesUnicos = [...new Map(participantesEnLinea.map((participante) => [participante.uid, participante])).values()];
+  const nombresEnLinea = participantesUnicos.map((participante) => participante.nombre || participante.username).filter(Boolean);
 
-    obtenerHistorialMensajes(id!).then((mensajesBackend) => {
-      const mensajes: MensajeChatData[] = mensajesBackend.map((m) => ({
-        id: m.id,
-        nombre: m.autorNombre,
-        hora: formatearHora(new Date(m.creadoEn)),
-        texto: m.texto,
-      }));
+  function enviarMensaje(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    const texto = textoMensaje.trim();
+    const socket = socketRef.current;
+    if (
+      !texto
+      || !idSalaCargada
+      || chatActual.tipo !== "activo"
+      || !socket
+      || !socket.connected
+      || estaUsuarioActualSilenciado
+    ) return;
 
-      // Fusionar: mensajes del backend son la fuente de verdad, locales se filtran para evitar duplicados
-      const idsBackend = new Set(mensajes.map((m) => m.id));
-      const mensajesCombinados = [...mensajes, ...mensajesLocales.filter((m) => !idsBackend.has(m.id))];
-
-      setChat({ tipo: "activo", mensajes: mensajesCombinados });
-      guardarMensajesLocales(id!, mensajesCombinados);
-    });
-  }, [estadoSala.tipo, estadoSala.tipo === "lista" ? estadoSala.sala.id : undefined]);
-
-  useEffect(() => {
-    if (estadoSala.tipo !== "lista" || !estadoSala.sala) return;
-
-    const socketInstance = conectar() as any;
-    setSocket(socketInstance);
-
-    socketInstance.on("mensaje-nuevo", (mensaje: any) => {
-      setChat((prev) => {
-        if (prev.tipo !== "activo") return prev;
-        const actualizado = [...prev.mensajes, mensaje];
-        mensajesRef.current = actualizado;
-        return { tipo: "activo", mensajes: actualizado };
-      });
-      // Guardar mensaje recibido en caché local
-      try {
-        const actuales = cargarMensajesLocales(id!);
-        const idsExistentes = new Set(actuales.map((m) => m.id));
-        if (!idsExistentes.has(mensaje.id)) {
-          guardarMensajesLocales(id!, [...actuales, mensaje]);
-        }
-      } catch {
-        // Ignorar errores de almacenamiento
+    socket.emit("chat:send", { roomId: idSalaCargada, texto }, (respuesta: { ok: boolean }) => {
+      if (respuesta.ok) {
+        setTextoMensaje((actual) => actual === texto ? "" : actual);
       }
-      requestAnimationFrame(() => {
-        if (messagesContainerRef.current) {
-          messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
-        }
-      });
     });
+  }
 
-    socketInstance.on("usuario-conectado", (nombre: string) => {
-      setChat((prev) => {
-        if (prev.tipo !== "activo") return prev;
-        const aviso: MensajeChatData = {
-          id: Date.now().toString(),
-          nombre,
-          hora: formatearHora(new Date()),
-          texto: "se unió a la sala",
-        };
-        const actualizado = [...prev.mensajes, aviso];
-        mensajesRef.current = actualizado;
-        return { tipo: "activo", mensajes: actualizado };
+  async function cambiarSilencio(miembro: MiembroSalaConEstado) {
+    if (!id) return;
+    const estaSilenciado = participantesSilenciados.has(miembro.uid);
+    try {
+      await toggleSilenciarMiembro(id, miembro.uid, !estaSilenciado);
+      setParticipantesSilenciados((actuales) => {
+        const siguiente = new Set(actuales);
+        if (estaSilenciado) siguiente.delete(miembro.uid);
+        else siguiente.add(miembro.uid);
+        return siguiente;
       });
-      requestAnimationFrame(() => {
-        if (messagesContainerRef.current) {
-          messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
-        }
-      });
-    });
+      setMiembros((actuales) => actuales.map((actual) =>
+        actual.uid === miembro.uid ? { ...actual, silenciado: !estaSilenciado } : actual,
+      ));
+      mostrarAviso(estaSilenciado ? "Se habilitó la escritura del participante." : "Se silenció al participante.");
+    } catch (error) {
+      mostrarAviso(error instanceof Error ? error.message : "No se pudo cambiar el estado del participante.", "info");
+    }
+  }
 
-    socketInstance.on("usuario-desconectado", (nombre: string) => {
-      setChat((prev) => {
-        if (prev.tipo !== "activo") return prev;
-        const aviso: MensajeChatData = {
-          id: Date.now().toString(),
-          nombre,
-          hora: formatearHora(new Date()),
-          texto: "salió de la sala",
-        };
-        const actualizado = [...prev.mensajes, aviso];
-        mensajesRef.current = actualizado;
-        return { tipo: "activo", mensajes: actualizado };
+  async function expulsarMiembro(miembro: MiembroSalaConEstado) {
+    if (!id) return;
+    try {
+      await sacarMiembro(id, miembro.uid);
+      setMiembros((actuales) => actuales.filter((actual) => actual.uid !== miembro.uid));
+      setParticipantesSilenciados((actuales) => {
+        const siguiente = new Set(actuales);
+        siguiente.delete(miembro.uid);
+        return siguiente;
       });
-      requestAnimationFrame(() => {
-        if (messagesContainerRef.current) {
-          messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
-        }
-      });
-    });
+      mostrarAviso(`${miembro.nombre || miembro.username} fue sacado de la sala.`);
+    } catch (error) {
+      mostrarAviso(error instanceof Error ? error.message : "No se pudo sacar al participante.", "info");
+    }
+  }
 
-    socketInstance.on("reconexion exitosa", () => {
-      setChat({ tipo: "activo", mensajes: mensajesRef.current });
-      mostrarAviso("Conexión restablecida. Has vuelto a la sala.", "exito");
-    });
+  async function editarSala() {
+    if (!id || !sala) return;
+    const nuevoNombre = window.prompt("Nuevo nombre de la sala", sala.nombre);
+    if (nuevoNombre === null) return;
+    if (!nuevoNombre.trim()) {
+      mostrarAviso("El nombre de la sala no puede estar vacío.", "info");
+      return;
+    }
+    try {
+      const salaActualizada = await actualizarSala(id, nuevoNombre.trim());
+      setEstadoSala({ tipo: "lista", id, sala: salaActualizada });
+      mostrarAviso("Se actualizó el nombre de la sala.");
+    } catch (error) {
+      mostrarAviso(error instanceof Error ? error.message : "No se pudo actualizar la sala.", "info");
+    }
+  }
 
-    socketInstance.on("sala-eliminada", () => {
-      mostrarAviso("La sala ha sido eliminada por el anfitrión.", "info");
+  async function borrarSala() {
+    if (!id || !window.confirm("¿Quieres eliminar esta sala para todos sus participantes?")) return;
+    try {
+      await eliminarSala(id);
+      mostrarAviso("Se eliminó la sala.");
       navigate("/panel");
-    });
-
-    socketInstance.on("error-conexion", (err: string) => {
-      setChat((prev) => {
-        if (prev.tipo === "activo") {
-          return { tipo: "error", mensaje: err, mensajes: prev.mensajes };
-        }
-        if (prev.tipo === "error") {
-          return { tipo: "error", mensaje: err, mensajes: prev.mensajes };
-        }
-        return prev;
-      });
-    });
-
-    return () => {
-      socketInstance.off("mensaje-nuevo");
-      socketInstance.off("usuario-conectado");
-      socketInstance.off("usuario-desconectado");
-      socketInstance.off("reconexion exitosa");
-      socketInstance.off("error-conexion");
-      socketInstance.off("sala-eliminada");
-    };
-  }, [socket, mostrarAviso, navigate]);
-
-  useEffect(() => {
-    if (chat.tipo === "activo") {
-      if (chat.mensajes.length === 0) {
-        setChat({ tipo: "activo", mensajes: chat.mensajes });
-      }
+    } catch (error) {
+      mostrarAviso(error instanceof Error ? error.message : "No se pudo eliminar la sala.", "info");
     }
-  }, [chat.tipo, chat.tipo === "activo" ? chat.mensajes.length : 0]);
-
-  if (chat.tipo === "cargando") {
-    return <Cargando texto="Cargando el chat…" />;
   }
 
-  if (chat.tipo === "error") {
-    return (
-      <div className="mx-auto max-w-sm p-6 text-center">
-        <CircleAlert aria-hidden="true" className="mx-auto mb-4 h-12 w-12 text-error" />
-        <h2 className="mb-2 text-xl font-semibold text-ink">Error en el chat</h2>
-        <p className="mb-6 text-sm text-text-muted">{chat.mensaje}</p>
-        <Boton variante="neutral" onClick={() => setChat({ tipo: "cargando" })}>
-          Reintentar
-        </Boton>
-      </div>
-    );
-  }
-
-  if (chat.tipo === "reconexion") {
-    return (
-      <div className="flex min-h-[60vh] w-full flex-col items-center justify-center px-4 py-12">
-        <div className="relative flex h-24 w-24 items-center justify-center">
-          <span className="motion-safe:animate-[spin_1.8s_linear_infinite] absolute inset-0 rounded-full border-4 border-primary/20 border-t-primary motion-reduce:hidden" />
-          <span className="flex h-16 w-16 items-center justify-center rounded-full bg-primary-tint">
-            <CircleCheck className="h-8 w-8 text-primary" />
-          </span>
-        </div>
-        <p role="status" aria-live="polite" className="mt-4 text-sm font-semibold text-ink">
-          Reconectando…
-        </p>
-      </div>
-    );
-  }
-
-  const esTipoChat = (tipo: ChatEstado["tipo"], valor: ChatEstado["tipo"]): boolean => tipo === valor;
-  const esChatActivo = esTipoChat(chat.tipo, "activo") || esTipoChat(chat.tipo, "reconexion");
-  const esChatCargando = esTipoChat(chat.tipo, "cargando");
-  const esChatVacio = esTipoChat(chat.tipo, "mensajes-vacios");
-  const esChatError = esTipoChat(chat.tipo, "error");
-  const esReconexion = esTipoChat(chat.tipo, "reconexion");
-
-  const mensajesParaMostrar = esChatActivo ? (chat as { tipo: "activo" | "reconexion"; mensajes: MensajeChatData[] }).mensajes : [];
-
-  const manejarEdicion = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!textoMensaje.trim() || chat.tipo !== "activo") return;
-    const mensaje: MensajeChatData = {
-      id: Date.now().toString(),
-      nombre: perfil?.nombres ?? "Anónimo",
-      hora: formatearHora(new Date()),
-      texto: textoMensaje,
-    };
-    setChat((prev) => {
-      if (prev.tipo !== "activo") return prev;
-      const actualizado = [...prev.mensajes, mensaje];
-      mensajesRef.current = actualizado;
-      setTextoMensaje("");
-      return { tipo: "activo", mensajes: actualizado };
-    });
-    // Guardar en caché local para persistencia al salir y volver a entrar
-    const mensajesActuales = chat.tipo === "activo" ? (chat as { tipo: "activo"; mensajes: MensajeChatData[] }).mensajes : [];
-    const mensajesConNuevo = [...mensajesActuales, mensaje];
-    guardarMensajesLocales(id!, mensajesConNuevo);
-    // Scroll automático al último mensaje tras renderizar
-    requestAnimationFrame(() => {
-      if (messagesContainerRef.current) {
-        messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
-      }
-    });
-  };
-
-  const confirmarSalida = () => {
+  function salirDeSala() {
     setMostrarConfirmacionSalida(false);
-    if (socket) {
-      desconectar();
-      setSocket(null);
-    }
     navigate("/panel");
-  };
+  }
 
-  const cancelarSalida = () => {
-    setMostrarConfirmacionSalida(false);
-  };
+  if (estadoSala.tipo === "cargando" || estadoSala.id !== id) return <Cargando texto="Cargando sala..." />;
 
-  const esLaPersonaAnfitriona = uidPerfil && estadoSala.tipo === "lista" && estadoSala.sala ? esAnfitrion(estadoSala.sala, uidPerfil) : false;
+  if (estadoSala.tipo === "error") {
+    return (
+      <div className="mx-auto max-w-lg px-4 py-12 text-center">
+        <AlertCircle aria-hidden="true" className="mx-auto mb-4 h-10 w-10 text-primary" />
+        <h1 className="mb-2 text-xl font-semibold text-ink">
+          {estadoSala.noEncontrada ? "No encontramos esta sala" : "No se pudo cargar la sala"}
+        </h1>
+        <p className="mb-6 text-sm text-text-muted">
+          {estadoSala.noEncontrada ? "Es posible que haya sido eliminada." : "Comprueba tu conexión e inténtalo de nuevo."}
+        </p>
+        <div className="flex justify-center gap-3">
+          <Boton variante="neutral" onClick={() => navigate("/panel")}>Volver al panel</Boton>
+          <Boton onClick={() => {
+            setEstadoSala({ tipo: "cargando" });
+            setCargandoMiembros(true);
+            setIntentoSala((intento) => intento + 1);
+          }}>
+            <RotateCw aria-hidden="true" className="mr-2 h-4 w-4" />
+            Reintentar
+          </Boton>
+        </div>
+      </div>
+    );
+  }
+
+  const materia = uidPerfil ? obtenerMateria(uidPerfil, estadoSala.sala.id) : null;
 
   return (
-    <>
-      {/* Layout contenedor principal: centrado y responsivo */}
-      <div className="relative min-h-screen w-full bg-[#F8FAFC]">
+    <div className="min-h-full bg-[#F8FAFC] px-4 py-6 md:px-8">
+      <main className="mx-auto w-full max-w-6xl">
+        <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="break-words text-2xl font-bold text-primary">{estadoSala.sala.nombre}</h1>
+            <p className="mt-1 text-sm text-text-muted">
+              {materia ?? "Sin materia"} · ID {estadoSala.sala.id}
+            </p>
+            <div className="mt-2 flex items-center gap-2 text-sm text-text-muted" aria-live="polite">
+              <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+              <span>
+                {participantesUnicos.length} en línea
+                {nombresEnLinea.length > 0 ? `: ${nombresEnLinea.join(", ")}` : ""}
+              </span>
+            </div>
+          </div>
 
-        {/* Sidebar izquierda (fija en desktop, colapsada en móvil) */}
-        <aside className="fixed inset-y-0 left-0 z-20 w-44 h-full bg-white border-r border-[#E2E8F0] flex flex-col lg:hidden hidden lg:flex">
-          <div className="flex-none px-6 pt-6 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="flex-shrink-0 h-8 w-8 rounded-md bg-primary flex items-center justify-center text-white font-bold text-lg">
-                <Home className="h-4 w-4" />
-              </div>
-              <h1 className="font-bold text-primary text-xl">AulaSync</h1>
-            </div>
-          </div>
-          <div className="flex-none h-[1px] bg-[#E2E8F0] mx-6 my-3" />
-          <div className="flex-none px-6">
-            <span className="block text-sm uppercase tracking-wider text-text-muted font-medium mb-4">
-              MENÚ PRINCIPAL
-            </span>
-          </div>
-          <nav className="flex-none px-6 space-y-1">
-            <a
-              href="#"
-              className="flex items-center gap-3 h-[34px] rounded-lg bg-primary-tint text-primary font-semibold px-3"
+          <div className="relative flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="btn btn-neutral"
+              aria-expanded={mostrarParticipantes}
+              onClick={() => {
+                setMostrarParticipantes((visible) => !visible);
+                setMostrarAjustes(false);
+              }}
             >
-              <Home className="h-4 w-4" />
-              <span className="text-base">Mis salas</span>
-            </a>
-            <a
-              href="#"
-              className="flex items-center gap-3 h-[34px] rounded-lg text-text-muted hover:bg-[#F1F5F9] hover:text-ink px-3 transition-colors"
-            >
-              <User className="h-4 w-4" />
-              <span className="text-base">Mi perfil</span>
-            </a>
-          </nav>
-          <div className="flex-1" />
-          <div className="flex-none px-6 pt-4 pb-6">
-            <div className="flex items-center gap-3">
-              <div className="flex-shrink-0 h-8 w-8 rounded-full bg-primary-tint flex items-center justify-center text-primary">
-                <span className="text-xs font-bold">MG</span>
-              </div>
-              <div className="flex flex-col">
-                <span className="text-base font-semibold text-ink">María González</span>
-                <span className="text-sm text-text-muted">Estudiante</span>
-              </div>
-              <span className="ml-auto text-text-muted">&gt;</span>
-            </div>
-          </div>
-          <div className="flex-none px-6 pt-2 pb-6">
-            <button className="flex items-center gap-2 w-full h-[34px] rounded-lg px-3 text-text-muted hover:bg-[#F1F5F9] hover:text-ink transition-colors">
-              <LogOut className="h-4 w-4" />
-              <span className="text-base">Cerrar sesión</span>
+              <Users aria-hidden="true" className="mr-2 h-4 w-4" />
+              Participantes
+              <span className="ml-2 rounded-full bg-primary-tint px-2 py-0.5 text-xs text-primary">{miembros.length}</span>
+              <ChevronDown aria-hidden="true" className="ml-2 h-4 w-4" />
             </button>
-          </div>
-        </aside>
 
-        {/* Área de contenido principal (derecha) - centrado y responsivo */}
-        <main className="flex-none pl-0 min-h-screen w-full max-w-full mx-auto px-4 lg:px-[6rem] lg:pb-[50px]">
-          <div>
-            {/* Encabezado de la sala */}
-            <header className="flex-none pt-8 mb-6 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 lg:gap-0">
-              <div className="flex flex-col gap-1">
-                <h1 className="text-2xl font-bold text-primary mb-1">{estadoSala.tipo === "lista" ? estadoSala.sala?.nombre ?? "Sala" : "Sala"}</h1>
-                {estadoSala.tipo === "lista" && estadoSala.sala && uidPerfil && (
-                  <div className="flex items-center gap-2 text-base text-text-muted">
-                    <span className="flex-shrink-0 h-1.5 w-1.5 rounded-full bg-[#10B981]" />
-                    <span>{obtenerMateria(uidPerfil, estadoSala.sala.id) ?? "Sin materia"} - ID {estadoSala.sala.id}</span>
-                  </div>
-                )}
-              </div>
-              <Boton variante="neutral" onClick={() => setMostrarConfirmacionSalida(true)}>
-                <span className="h-4 w-4">↪</span>
-                <span>Salir de la sala</span>
-              </Boton>
-            </header>
-
-            {/* Línea divisoria */}
-            <div className="flex-none h-[1px] bg-[#E2E8F0] mb-6" />
-
-            {/* Banner de reconexión (solo aparece cuando hay reconexión en curso) */}
-            {esReconexion && (
-              <div className="flex-none mb-[14px] rounded-lg border border-primary-tint bg-primary-tint p-4">
-                <div className="flex items-start gap-3">
-                  <Wifi className="h-4 w-4 flex-shrink-0 text-primary" />
-                  <div>
-                    <h3 className="text-xs font-semibold text-ink">Reconectando…</h3>
-                    <p className="text-xs text-primary">Conservaremos tus mensajes mientras recuperamos la conexión.</p>
-                  </div>
-                </div>
-              </div>
+            {esLaPersonaAnfitriona && (
+              <button
+                type="button"
+                className="btn btn-neutral"
+                aria-expanded={mostrarAjustes}
+                onClick={() => {
+                  setMostrarAjustes((visible) => !visible);
+                  setMostrarParticipantes(false);
+                }}
+              >
+                <Settings aria-hidden="true" className="mr-2 h-4 w-4" />
+                Ajustes
+                <ChevronDown aria-hidden="true" className="ml-2 h-4 w-4" />
+              </button>
             )}
 
-            {/* Contenido: dos columnas en desktop, apiladas en móvil */}
-            <div className="grid grid-cols-1 lg:grid-cols-[1fr_265px] gap-[18px]">
-              {/* Columna izquierda: Chat */}
-              <div className="flex flex-col h-[calc(100vh-176px)] lg:h-auto min-h-[500px]">
-                <section className="flex-none rounded-lg border border-[#E2E8F0] bg-white p-0 shadow-sm flex flex-col h-full">
-                  <div className="px-6 py-4 border-b border-[#E2E8F0] flex items-start justify-between gap-3">
-                    <div>
-                      <h2 className="text-base font-semibold text-ink">Chat de la sala</h2>
-                      <p className="text-sm text-text-muted mt-0.5">Conversación visible para todos</p>
-                    </div>
-                  </div>
+            <Boton
+              variante="neutral"
+              onClick={() => setMostrarConfirmacionSalida(true)}
+              icono={<LogOut aria-hidden="true" className="h-4 w-4" />}
+            >
+              Salir de la sala
+            </Boton>
 
-                  <div ref={messagesContainerRef} className="flex-none h-[430px] lg:h-[60vh] overflow-y-auto p-6" role="status" aria-live="polite">
-                    {esChatCargando && (
-                      <SkeletonMensajes />
-                    )}
-                    {esChatActivo && (
-                      <>
-                        {mensajesParaMostrar.length > 0 ? (
-                          mensajesParaMostrar.map((m) => (
-                            <MensajeChat
-                              key={m.id}
-                              texto={m.texto}
-                              nombre={m.nombre}
-                              hora={m.hora}
-                              esPropio={m.nombre === (perfil?.nombres ?? "")}
-                            />
-                          ))
-                        ) : (
-                          <div className="flex flex-col items-center justify-center h-full">
-                            <div className="flex-shrink-0 h-11 w-11 rounded-full bg-primary-tint flex items-center justify-center text-primary">
-                              <Send className="h-6 w-6" aria-hidden="true" />
-                            </div>
-                            <h2 className="mt-4 text-base font-semibold text-ink">Aún no hay mensajes</h2>
-                            <p className="mt-1 text-sm text-text-muted">Escribe el primero.</p>
-                          </div>
-                        )}
-                      </>
-                    )}
-                    {esChatError && (
-                      <div className="flex flex-col items-center justify-center h-full">
-                        <div className="flex-shrink-0 h-11 w-11 rounded-full border-2 border-error-bg flex items-center justify-center text-error">
-                          <span className="h-6 w-6">!</span>
-                        </div>
-                        <h2 className="mt-4 text-base font-semibold text-ink">Se interrumpió la conexión</h2>
-                        <p className="mt-2 text-sm text-text-muted max-w-[230px] text-center">Tus mensajes están guardados. Intenta conectarte de nuevo.</p>
-                        <div className="mt-6">
-                          <Boton variante="neutral" onClick={() => setChat({ tipo: "cargando" })}>
-                            <span className="flex items-center gap-1">
-                              <span className="h-4 w-4">↻</span>
-                              <span>Reintentar</span>
-                            </span>
-                          </Boton>
-                        </div>
-                      </div>
-                    )}
-                    {esChatVacio && (
-                      <div className="flex flex-col items-center justify-center h-full">
-                        <div className="flex-shrink-0 h-11 w-11 rounded-full bg-primary-tint flex items-center justify-center text-primary">
-                          <Send className="h-6 w-6" aria-hidden="true" />
-                        </div>
-                            <h2 className="mt-4 text-base font-semibold text-ink">Aún no hay mensajes</h2>
-                            <p className="mt-1 text-sm text-text-muted">Escribe el primero.</p>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex-none border-t border-[#E2E8F0] p-6">
-                    <form
-                      onSubmit={manejarEdicion}
-                      className="flex items-end gap-2"
-                      aria-label="Enviar mensaje"
-                    >
-                      <div className="flex-1">
-                        <Campo
-                          id="mensaje"
-                          etiqueta=""
-                          obligatorio={false}
-                          value={textoMensaje}
-                          onChange={(e) => setTextoMensaje(e.target.value)}
-                          placeholder="Escribe un mensaje"
-                          disabled={chat.tipo !== "activo"}
-                          etiquetaOculta
-                        />
-                      </div>
-                      <Boton
-                        variante="primary"
-                        disabled={chat.tipo !== "activo" || !textoMensaje.trim()}
-                        type="submit"
-                      >
-                        <span className="flex items-center gap-1">
-                          <Send className="h-4 w-4" aria-hidden="true" />
-                          <span>Enviar</span>
-                        </span>
-                      </Boton>
-                    </form>
-                    <p className="text-sm text-text-muted mt-2">Presiona Enter para enviar.</p>
-                  </div>
-                </section>
-              </div>
-
-              {/* Columna derecha: tarjetas apiladas */}
-              <div className="flex flex-col gap-[18px]">
-                {/* 1) Participantes */}
-                <section className="flex-none rounded-lg border border-[#E2E8F0] bg-white p-6 shadow-sm flex flex-col">
-                  <div className="flex items-center justify-between mb-4">
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-base font-semibold text-ink">Participantes</h2>
-                      <span className="flex-shrink-0 h-6 w-6 rounded-full bg-primary-tint flex items-center justify-center text-primary text-sm font-bold">
-                        {miembros.length}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex-1 overflow-y-auto lg:max-h-[calc(100vh-420px)] space-y-3">
-                    {cargandoMiembros ? (
-                      <div className="flex items-center justify-center py-4">
-                        <Cargando texto="Cargando participantes…" />
-                      </div>
-                    ) : (
-                      <>
-                        {/* Anfitrión primero */}
-                        {miembros.filter((m) => m.esAnfitrion).map((m) => {
-                          const estaSilenciado = participantesSilenciados.has(m.uid);
-                          const nombreVisible = m.username || m.nombre || m.uid;
-                          const iniciales = nombreVisible.slice(0, 2).toUpperCase();
-                          return (
-                            <div key={m.uid} className="flex items-center gap-3 bg-primary-tint/20 rounded-lg p-2 mb-3">
-                              <div className="relative flex-shrink-0 h-8 w-8 rounded-full bg-[#E2E8F0] flex items-center justify-center text-sm font-bold text-text-muted">
-                                {iniciales}
-                                {estaSilenciado && (
-                                  <div className="absolute -bottom-1 -right-1 h-3 w-3 bg-red-500 rounded-full flex items-center justify-center">
-                                    <MicOff className="h-2 w-2 text-white" aria-hidden="true" />
-                                  </div>
-                                )}
-                              </div>
-                              <div className="flex-1 flex flex-col min-w-0">
-                                <span className="text-base font-semibold text-ink truncate">{nombreVisible}</span>
-                                <span className="text-sm text-primary font-semibold truncate">Anfitrión</span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                        {/* Demás participantes */}
-                        {miembros.filter((m) => !m.esAnfitrion).map((m) => {
-                          const estaSilenciado = participantesSilenciados.has(m.uid);
-                          const nombreVisible = m.username || m.nombre || m.uid;
-                          const iniciales = nombreVisible.slice(0, 2).toUpperCase();
-                          return (
-                            <div key={m.uid} className="flex items-center gap-3">
-                              <div className="relative flex-shrink-0 h-8 w-8 rounded-full bg-[#E2E8F0] flex items-center justify-center text-sm font-bold text-text-muted">
-                                {iniciales}
-                                {estaSilenciado && (
-                                  <div className="absolute -bottom-1 -right-1 h-3 w-3 bg-red-500 rounded-full flex items-center justify-center">
-                                    <MicOff className="h-2 w-2 text-white" aria-hidden="true" />
-                                  </div>
-                                )}
-                              </div>
-                              <div className="flex-1 flex flex-col min-w-0">
-                                <span className="text-base font-semibold text-ink truncate">{nombreVisible}</span>
-                                <span className="text-sm text-text-muted truncate">Participante</span>
-                              </div>
-                              {esLaPersonaAnfitriona && (
-                                <MenuOpciones
-                                  opciones={[
-                                    {
-                                      texto: "Sacar de la sala",
-                                      onClick: async () => {
-                                        if (!id) return;
-                                        try {
-                                          await sacarMiembro(id, m.uid);
-                                          setMiembros((prev) => prev.filter((mi) => mi.uid !== m.uid));
-                                          setParticipantesSilenciados((prev) => {
-                                            const siguiente = new Set(prev);
-                                            siguiente.delete(m.uid);
-                                            return siguiente;
-                                          });
-                                          mostrarAviso(`${nombreVisible} fue sacado de la sala.`);
-                                        } catch {
-                                          mostrarAviso("No se pudo sacar al participante.");
-                                        }
-                                      },
-                                    },
-                                    {
-                                      texto: estaSilenciado ? "Habilitar escritura" : "Silenciar participante",
-                                      onClick: async () => {
-                                        if (!id) return;
-                                        try {
-                                          await toggleSilenciarMiembro(id, m.uid, !estaSilenciado);
-                                          setParticipantesSilenciados((prev) => {
-                                            const siguiente = new Set(prev);
-                                            if (estaSilenciado) siguiente.delete(m.uid);
-                                            else siguiente.add(m.uid);
-                                            return siguiente;
-                                          });
-                                          mostrarAviso(
-                                            estaSilenciado
-                                              ? `${nombreVisible} puede escribir nuevamente.`
-                                              : `${nombreVisible} ha sido silenciado.`
-                                          );
-                                        } catch {
-                                          mostrarAviso("No se pudo cambiar el estado del participante.");
-                                        }
-                                      },
-                                    },
-                                  ]}
-                                />
+            {mostrarParticipantes && (
+              <section
+                aria-label="Participantes de la sala"
+                className="absolute right-0 top-full z-30 mt-2 max-h-[70vh] w-[min(24rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-border-decor bg-white p-4 shadow-lg"
+              >
+                <h2 className="mb-3 text-base font-semibold text-ink">Participantes</h2>
+                {cargandoMiembros ? (
+                  <Cargando texto="Cargando participantes..." />
+                ) : miembros.length === 0 ? (
+                  <p className="text-sm text-text-muted">No hay participantes para mostrar.</p>
+                ) : (
+                  <ul className="space-y-3">
+                    {miembros.map((miembro) => {
+                      const nombre = miembro.nombre || miembro.username || miembro.uid;
+                      const estaEnLinea = participantesUnicos.some((participante) => participante.uid === miembro.uid);
+                      const estaSilenciado = participantesSilenciados.has(miembro.uid);
+                      const puedeGestionar = esLaPersonaAnfitriona && !miembro.esAnfitrion && miembro.uid !== uidPerfil;
+                      return (
+                        <li key={miembro.uid} className="flex items-center gap-3">
+                          <span
+                            aria-label={estaEnLinea ? "En línea" : "Desconectado"}
+                            className={`h-2.5 w-2.5 shrink-0 rounded-full ${estaEnLinea ? "bg-emerald-500" : "bg-slate-300"}`}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold text-ink">{nombre}</p>
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
+                              <span>{estaEnLinea ? "En línea" : "Desconectado"}</span>
+                              {miembro.esAnfitrion && (
+                                <span className="rounded-full bg-primary-tint px-2 py-0.5 font-semibold text-primary">
+                                  Anfitrión
+                                </span>
                               )}
+                              {estaSilenciado && <MicOff aria-label="Silenciado" className="h-3.5 w-3.5 text-primary" />}
                             </div>
-                          );
-                        })}
-                      </>
-                    )}
-                  </div>
-                </section>
-              </div>
-            </div>
-          </div>
-        </main>
+                          </div>
+                          {puedeGestionar && (
+                            <MenuOpciones
+                              opciones={[
+                                { texto: "Sacar de la sala", onClick: () => void expulsarMiembro(miembro) },
+                                {
+                                  texto: estaSilenciado ? "Habilitar escritura" : "Silenciar participante",
+                                  onClick: () => void cambiarSilencio(miembro),
+                                },
+                              ]}
+                            />
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            )}
 
-        {/* Modal de confirmación de salida */}
-        {mostrarConfirmacionSalida && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-            <div className="bg-white rounded-xl p-6 w-full max-w-md shadow-xl">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg font-semibold text-ink">Salir de la sala</h3>
+            {mostrarAjustes && esLaPersonaAnfitriona && (
+              <section
+                aria-label="Ajustes de la sala"
+                className="absolute right-0 top-full z-30 mt-2 w-56 rounded-xl border border-border-decor bg-white p-2 shadow-lg"
+              >
                 <button
-                  onClick={cancelarSalida}
-                  className="text-text-muted hover:text-ink"
+                  type="button"
+                  className="w-full rounded-lg px-3 py-2 text-left text-sm text-ink hover:bg-surface-alt"
+                  onClick={() => {
+                    setMostrarAjustes(false);
+                    void editarSala();
+                  }}
                 >
-                  <X className="h-5 w-5" />
+                  Editar sala
                 </button>
+                <button
+                  type="button"
+                  className="w-full rounded-lg px-3 py-2 text-left text-sm text-ink hover:bg-surface-alt"
+                  onClick={() => {
+                    setMostrarAjustes(false);
+                    void borrarSala();
+                  }}
+                >
+                  Eliminar sala
+                </button>
+              </section>
+            )}
+          </div>
+        </header>
+
+        <div className="grid grid-cols-1 gap-5">
+          <section className="flex min-h-[65vh] flex-col rounded-xl border border-border-decor bg-white shadow-sm">
+            <div className="flex items-center justify-between gap-3 border-b border-border-decor px-5 py-4">
+              <div>
+                <h2 className="font-semibold text-ink">Chat de la sala</h2>
+                <p className="mt-0.5 text-sm text-text-muted">Conversación visible para todos</p>
               </div>
-              <p className="mb-6 text-sm text-text-muted">
-                ¿Estás seguro de que quieres salir de esta sala? Podrás volver a entrar mientras la sala exista.
-              </p>
-              <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
-                <Boton variante="neutral" onClick={cancelarSalida}>
-                  Cancelar
+              {errorRealtime && (
+                <p role="status" className="flex items-center gap-2 text-sm text-text-muted">
+                  <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-primary" />
+                  <span>{errorRealtime}</span>
+                </p>
+              )}
+            </div>
+
+            <div
+              ref={messagesContainerRef}
+              className="min-h-[300px] flex-1 overflow-y-auto p-5"
+              role="log"
+              aria-live="polite"
+              aria-label="Mensajes de la sala"
+            >
+              {chatActual.tipo === "cargando" ? (
+                <SkeletonMensajes />
+              ) : (
+                <>
+                  {chatActual.tipo === "error" && (
+                    <div className="mb-4 flex items-center justify-between gap-3 rounded-lg bg-surface-alt p-3">
+                      <p className="flex items-center gap-2 text-sm text-text-muted">
+                        <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-primary" />
+                        {chatActual.mensaje}
+                      </p>
+                      <button
+                        type="button"
+                        className="btn btn-neutral"
+                        onClick={() => {
+                          setChat({ tipo: "cargando", roomId: estadoSala.id });
+                          setIntentoChat((intento) => intento + 1);
+                        }}
+                      >
+                        <RotateCw aria-hidden="true" className="mr-2 h-4 w-4" />
+                        Reintentar
+                      </button>
+                    </div>
+                  )}
+                  {mensajes.length === 0 ? (
+                    <div className="flex h-full min-h-[280px] flex-col items-center justify-center text-center">
+                      <Send aria-hidden="true" className="h-8 w-8 text-primary" />
+                      <h3 className="mt-4 font-semibold text-ink">Aún no hay mensajes</h3>
+                      <p className="mt-1 text-sm text-text-muted">Escribe el primero.</p>
+                    </div>
+                  ) : (
+                    mensajes.map((mensaje) => (
+                      <MensajeChat
+                        key={mensaje.id}
+                        texto={mensaje.texto}
+                        nombre={mensaje.nombre}
+                        hora={mensaje.hora}
+                        esPropio={mensaje.autorId === uidPerfil}
+                      />
+                    ))
+                  )}
+                </>
+              )}
+            </div>
+
+            <div className="border-t border-border-decor p-4 sm:p-5">
+              {estaUsuarioActualSilenciado && (
+                <p role="status" className="mb-3 flex items-center gap-2 rounded-lg bg-primary-tint px-3 py-2 text-sm text-primary">
+                  <MicOff aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  Has sido silenciado, no puedes enviar mensajes.
+                </p>
+              )}
+              <form onSubmit={enviarMensaje} className="flex items-end gap-2" aria-label="Enviar mensaje">
+                <div className="flex-1">
+                  <Campo
+                    id="mensaje"
+                    etiqueta="Mensaje"
+                    obligatorio={false}
+                    value={textoMensaje}
+                    onChange={(evento) => setTextoMensaje(evento.target.value)}
+                    placeholder="Escribe un mensaje"
+                    disabled={chatActual.tipo !== "activo" || !socketConectado || estaUsuarioActualSilenciado}
+                    etiquetaOculta
+                  />
+                </div>
+                <Boton
+                  variante="primary"
+                  disabled={
+                    chatActual.tipo !== "activo"
+                    || !socketConectado
+                    || estaUsuarioActualSilenciado
+                    || !textoMensaje.trim()
+                  }
+                  type="submit"
+                  icono={<Send aria-hidden="true" className="h-4 w-4" />}
+                >
+                  Enviar
                 </Boton>
-                <Boton variante="danger" onClick={confirmarSalida}>
-                  Salir de la sala
-                </Boton>
-              </div>
+              </form>
+              {!estaUsuarioActualSilenciado && (
+                <p className="mt-2 text-xs text-text-muted">
+                  {socketConectado ? "Presiona Enter para enviar." : "Conectando con la sala..."}
+                </p>
+              )}
+            </div>
+          </section>
+        </div>
+      </main>
+
+      {mostrarConfirmacionSalida && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-ink">Salir de la sala</h2>
+              <button
+                type="button"
+                onClick={() => setMostrarConfirmacionSalida(false)}
+                className="rounded-lg p-2 text-text-muted hover:bg-surface-alt hover:text-ink"
+                aria-label="Cerrar"
+              >
+                <X aria-hidden="true" className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="mb-6 text-sm text-text-muted">
+              ¿Estás seguro de que quieres salir de esta sala? Podrás volver a entrar mientras la sala exista.
+            </p>
+            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+              <Boton variante="neutral" onClick={() => setMostrarConfirmacionSalida(false)}>
+                Cancelar
+              </Boton>
+              <Boton variante="primary" onClick={salirDeSala} icono={<LogOut aria-hidden="true" className="h-4 w-4" />}>
+                Salir de la sala
+              </Boton>
             </div>
           </div>
-        )}
-
-      </div>
-    </>
+        </div>
+      )}
+    </div>
   );
 }

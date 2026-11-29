@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronRight, Hash, Loader2 } from "lucide-react";
+import { Check, ChevronRight, Hash, Loader2 } from "lucide-react";
 import Boton from "../components/Boton";
 import Campo from "../components/Campo";
 import { usePageTitle } from "../hooks/usePageTitle";
@@ -97,7 +97,7 @@ export default function UnirseASalaPage() {
               {exito && (
                 <div className="rounded-lg border border-success bg-success-bg p-4">
                   <div className="flex items-start gap-3">
-                    <span className="text-success mt-0.5 shrink-0">✓</span>
+                    <Check className="h-4 w-4 text-success mt-0.5 shrink-0" aria-hidden="true" />
                     <div>
                       <p className="font-bold text-success-text">ID verificado correctamente</p>
                       <p className="text-xs text-success-text mt-1">
