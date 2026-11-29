@@ -31,6 +31,27 @@ type MensajeChatData = {
   texto: string;
 };
 
+const CHAT_STORAGE_KEY = (roomId: string) => `aulasync:chat:${roomId}`;
+
+function cargarMensajesLocales(roomId: string): MensajeChatData[] {
+  try {
+    const raw = window.localStorage.getItem(CHAT_STORAGE_KEY(roomId));
+    if (!raw) return [];
+    const datos = JSON.parse(raw);
+    return Array.isArray(datos) ? datos : [];
+  } catch {
+    return [];
+  }
+}
+
+function guardarMensajesLocales(roomId: string, mensajes: MensajeChatData[]): void {
+  try {
+    window.localStorage.setItem(CHAT_STORAGE_KEY(roomId), JSON.stringify(mensajes));
+  } catch {
+    // Silencioso: si no se puede guardar, el chat sigue funcionando sin caché
+  }
+}
+
 type EstadoSala =
   | { tipo: "cargando" }
   | { tipo: "error"; id: string; noEncontrada: boolean }
@@ -77,8 +98,22 @@ export default function SalaPage() {
         try {
           setCargandoMiembros(true);
           const listaMiembros = await listarMiembros(id, controlador.signal);
-          setMiembros(listaMiembros);
-          setParticipantesSilenciados(new Set(listaMiembros.filter((m) => m.silenciado).map((m) => m.uid)));
+          // El anfitrión no siempre está en la subcolección 'members'; agregarlo si falta
+          const anfitrionId = sala.anfitrionId;
+          const anfitrionYaEsta = anfitrionId ? listaMiembros.some((m) => m.uid === anfitrionId) : false;
+          const miembrosConAnfitrion = anfitrionYaEsta || !anfitrionId
+            ? listaMiembros
+            : [
+                ...listaMiembros,
+                {
+                  uid: anfitrionId,
+                  nombre: perfil?.username ?? anfitrionId,
+                  username: perfil?.username ?? anfitrionId,
+                  esAnfitrion: true,
+                } as MiembroSala,
+              ];
+          setMiembros(miembrosConAnfitrion);
+          setParticipantesSilenciados(new Set());
         } catch {
           // No bloquear la vista si falla la carga de miembros
         } finally {
@@ -103,6 +138,12 @@ export default function SalaPage() {
   useEffect(() => {
     if (estadoSala.tipo !== "lista" || !estadoSala.sala) return;
 
+    // Mostrar mensajes locales inmediatamente para evitar parpadeo
+    const mensajesLocales = cargarMensajesLocales(id!);
+    if (mensajesLocales.length > 0) {
+      setChat({ tipo: "activo", mensajes: mensajesLocales });
+    }
+
     obtenerHistorialMensajes(id!).then((mensajesBackend) => {
       const mensajes: MensajeChatData[] = mensajesBackend.map((m) => ({
         id: m.id,
@@ -110,7 +151,13 @@ export default function SalaPage() {
         hora: formatearHora(new Date(m.creadoEn)),
         texto: m.texto,
       }));
-      setChat({ tipo: "activo", mensajes });
+
+      // Fusionar: mensajes del backend son la fuente de verdad, locales se filtran para evitar duplicados
+      const idsBackend = new Set(mensajes.map((m) => m.id));
+      const mensajesCombinados = [...mensajes, ...mensajesLocales.filter((m) => !idsBackend.has(m.id))];
+
+      setChat({ tipo: "activo", mensajes: mensajesCombinados });
+      guardarMensajesLocales(id!, mensajesCombinados);
     });
   }, [estadoSala.tipo, estadoSala.tipo === "lista" ? estadoSala.sala.id : undefined]);
 
@@ -127,6 +174,16 @@ export default function SalaPage() {
         mensajesRef.current = actualizado;
         return { tipo: "activo", mensajes: actualizado };
       });
+      // Guardar mensaje recibido en caché local
+      try {
+        const actuales = cargarMensajesLocales(id!);
+        const idsExistentes = new Set(actuales.map((m) => m.id));
+        if (!idsExistentes.has(mensaje.id)) {
+          guardarMensajesLocales(id!, [...actuales, mensaje]);
+        }
+      } catch {
+        // Ignorar errores de almacenamiento
+      }
       requestAnimationFrame(() => {
         if (messagesContainerRef.current) {
           messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
@@ -272,6 +329,10 @@ export default function SalaPage() {
       setTextoMensaje("");
       return { tipo: "activo", mensajes: actualizado };
     });
+    // Guardar en caché local para persistencia al salir y volver a entrar
+    const mensajesActuales = chat.tipo === "activo" ? (chat as { tipo: "activo"; mensajes: MensajeChatData[] }).mensajes : [];
+    const mensajesConNuevo = [...mensajesActuales, mensaje];
+    guardarMensajesLocales(id!, mensajesConNuevo);
     // Scroll automático al último mensaje tras renderizar
     requestAnimationFrame(() => {
       if (messagesContainerRef.current) {
@@ -498,7 +559,7 @@ export default function SalaPage() {
                     <div className="flex items-center gap-2">
                       <h2 className="text-base font-semibold text-ink">Participantes</h2>
                       <span className="flex-shrink-0 h-6 w-6 rounded-full bg-primary-tint flex items-center justify-center text-primary text-sm font-bold">
-                        {miembros.length + (estadoSala.tipo === "lista" && estadoSala.sala ? 1 : 0)}
+                        {miembros.length}
                       </span>
                     </div>
                   </div>
@@ -510,98 +571,95 @@ export default function SalaPage() {
                     ) : (
                       <>
                         {/* Anfitrión primero */}
-                        {estadoSala.tipo === "lista" && estadoSala.sala && (
-                          <div key="anfitrion" className="flex items-center gap-3">
-                            <div className="relative flex-shrink-0 h-8 w-8 rounded-full bg-[#E2E8F0] flex items-center justify-center text-sm font-bold text-text-muted">
-                              {estadoSala.sala.anfitrionId.slice(0, 2).toUpperCase()}
-                              {participantesSilenciados.has(estadoSala.sala.anfitrionId) && (
-                                <div className="absolute -bottom-1 -right-1 h-3 w-3 bg-red-500 rounded-full flex items-center justify-center">
-                                  <MicOff className="h-2 w-2 text-white" aria-hidden="true" />
-                                </div>
-                              )}
-                            </div>
-                            <div className="flex-1 flex flex-col min-w-0">
-                              <span className="text-base font-semibold text-ink truncate">
-                                {estadoSala.sala.anfitrionId}
-                              </span>
-                              <span className="text-sm text-text-muted truncate">Anfitrión</span>
-                            </div>
-                          </div>
-                        )}
-                        {miembros
-                          .filter(
-                            (m) =>
-                              estadoSala.tipo !== "lista" ||
-                              m.uid !== estadoSala.sala?.anfitrionId
-                          )
-                          .map((m) => {
-                            const esAnfitriona = m.uid === (estadoSala.tipo === "lista" ? estadoSala.sala?.anfitrionId : null);
-                            const nombre = m.uid; // El backend solo devuelve uid; se muestra el ID como identificador
-                            const estaSilenciado = participantesSilenciados.has(m.uid);
-                            const iniciales = nombre.slice(0, 2).toUpperCase();
-                            return (
-                              <div key={m.uid} className="flex items-center gap-3">
-                            <div className="relative flex-shrink-0 h-8 w-8 rounded-full bg-[#E2E8F0] flex items-center justify-center text-sm font-bold text-text-muted">
-                              {iniciales}
-                              {estaSilenciado && (
-                                <div className="absolute -bottom-1 -right-1 h-3 w-3 bg-red-500 rounded-full flex items-center justify-center">
-                                  <MicOff className="h-2 w-2 text-white" aria-hidden="true" />
-                                </div>
-                              )}
-                            </div>
-                                <div className="flex-1 flex flex-col min-w-0">
-                                  <span className="text-base font-semibold text-ink truncate">{nombre}</span>
-                                  <span className="text-sm text-text-muted truncate">{esAnfitriona ? "Anfitrión" : "Participante"}</span>
-                                </div>
-                                {esLaPersonaAnfitriona && !esAnfitriona && (
-                                  <MenuOpciones
-                                    opciones={[
-                                      {
-                                        texto: "Sacar de la sala",
-                                        onClick: async () => {
-                                          if (!id) return;
-                                          try {
-                                            await sacarMiembro(id, m.uid);
-                                            setMiembros((prev) => prev.filter((mi) => mi.uid !== m.uid));
-                                            setParticipantesSilenciados((prev) => {
-                                              const siguiente = new Set(prev);
-                                              siguiente.delete(m.uid);
-                                              return siguiente;
-                                            });
-                                            mostrarAviso(`${nombre} fue sacado de la sala.`);
-                                          } catch {
-                                            mostrarAviso("No se pudo sacar al participante.");
-                                          }
-                                        },
-                                      },
-                                      {
-                                        texto: estaSilenciado ? "Habilitar escritura" : "Silenciar participante",
-                                        onClick: async () => {
-                                          if (!id) return;
-                                          try {
-                                            await toggleSilenciarMiembro(id, m.uid, !estaSilenciado);
-                                            setParticipantesSilenciados((prev) => {
-                                              const siguiente = new Set(prev);
-                                              if (estaSilenciado) siguiente.delete(m.uid);
-                                              else siguiente.add(m.uid);
-                                              return siguiente;
-                                            });
-                                            mostrarAviso(
-                                              estaSilenciado
-                                                ? `${nombre} puede escribir nuevamente.`
-                                                : `${nombre} ha sido silenciado.`
-                                            );
-                                          } catch {
-                                            mostrarAviso("No se pudo cambiar el estado del participante.");
-                                          }
-                                        },
-                                      },
-                                    ]}
-                                  />
+                        {miembros.filter((m) => m.esAnfitrion).map((m) => {
+                          const estaSilenciado = participantesSilenciados.has(m.uid);
+                          const nombreVisible = m.username || m.nombre || m.uid;
+                          const iniciales = nombreVisible.slice(0, 2).toUpperCase();
+                          return (
+                            <div key={m.uid} className="flex items-center gap-3 bg-primary-tint/20 rounded-lg p-2 mb-3">
+                              <div className="relative flex-shrink-0 h-8 w-8 rounded-full bg-[#E2E8F0] flex items-center justify-center text-sm font-bold text-text-muted">
+                                {iniciales}
+                                {estaSilenciado && (
+                                  <div className="absolute -bottom-1 -right-1 h-3 w-3 bg-red-500 rounded-full flex items-center justify-center">
+                                    <MicOff className="h-2 w-2 text-white" aria-hidden="true" />
+                                  </div>
                                 )}
                               </div>
-                            );
-                          })}
+                              <div className="flex-1 flex flex-col min-w-0">
+                                <span className="text-base font-semibold text-ink truncate">{nombreVisible}</span>
+                                <span className="text-sm text-primary font-semibold truncate">Anfitrión</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {/* Demás participantes */}
+                        {miembros.filter((m) => !m.esAnfitrion).map((m) => {
+                          const estaSilenciado = participantesSilenciados.has(m.uid);
+                          const nombreVisible = m.username || m.nombre || m.uid;
+                          const iniciales = nombreVisible.slice(0, 2).toUpperCase();
+                          return (
+                            <div key={m.uid} className="flex items-center gap-3">
+                              <div className="relative flex-shrink-0 h-8 w-8 rounded-full bg-[#E2E8F0] flex items-center justify-center text-sm font-bold text-text-muted">
+                                {iniciales}
+                                {estaSilenciado && (
+                                  <div className="absolute -bottom-1 -right-1 h-3 w-3 bg-red-500 rounded-full flex items-center justify-center">
+                                    <MicOff className="h-2 w-2 text-white" aria-hidden="true" />
+                                  </div>
+                                )}
+                              </div>
+                              <div className="flex-1 flex flex-col min-w-0">
+                                <span className="text-base font-semibold text-ink truncate">{nombreVisible}</span>
+                                <span className="text-sm text-text-muted truncate">Participante</span>
+                              </div>
+                              {esLaPersonaAnfitriona && (
+                                <MenuOpciones
+                                  opciones={[
+                                    {
+                                      texto: "Sacar de la sala",
+                                      onClick: async () => {
+                                        if (!id) return;
+                                        try {
+                                          await sacarMiembro(id, m.uid);
+                                          setMiembros((prev) => prev.filter((mi) => mi.uid !== m.uid));
+                                          setParticipantesSilenciados((prev) => {
+                                            const siguiente = new Set(prev);
+                                            siguiente.delete(m.uid);
+                                            return siguiente;
+                                          });
+                                          mostrarAviso(`${nombreVisible} fue sacado de la sala.`);
+                                        } catch {
+                                          mostrarAviso("No se pudo sacar al participante.");
+                                        }
+                                      },
+                                    },
+                                    {
+                                      texto: estaSilenciado ? "Habilitar escritura" : "Silenciar participante",
+                                      onClick: async () => {
+                                        if (!id) return;
+                                        try {
+                                          await toggleSilenciarMiembro(id, m.uid, !estaSilenciado);
+                                          setParticipantesSilenciados((prev) => {
+                                            const siguiente = new Set(prev);
+                                            if (estaSilenciado) siguiente.delete(m.uid);
+                                            else siguiente.add(m.uid);
+                                            return siguiente;
+                                          });
+                                          mostrarAviso(
+                                            estaSilenciado
+                                              ? `${nombreVisible} puede escribir nuevamente.`
+                                              : `${nombreVisible} ha sido silenciado.`
+                                          );
+                                        } catch {
+                                          mostrarAviso("No se pudo cambiar el estado del participante.");
+                                        }
+                                      },
+                                    },
+                                  ]}
+                                />
+                              )}
+                            </div>
+                          );
+                        })}
                       </>
                     )}
                   </div>
