@@ -27,7 +27,7 @@ export function SkeletonMensaje({ lado }: SkeletonMensajeProps) {
  */
 export default function SkeletonMensajes() {
   return (
-    <div className="flex-none h-[430px] overflow-y-auto p-6" role="status" aria-live="polite" aria-busy="true">
+    <div className="flex flex-col" role="status" aria-live="polite" aria-busy="true">
       <span className="sr-only">Cargando mensajes</span>
       <div className="flex flex-col gap-3">
         <SkeletonMensaje lado="izquierda" />

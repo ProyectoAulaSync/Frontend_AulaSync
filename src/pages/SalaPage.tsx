@@ -1,5 +1,5 @@
 import { useNavigate, useParams } from "react-router-dom";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { Socket } from "socket.io-client";
 import {
   AlertCircle,
@@ -161,6 +161,7 @@ export default function SalaPage() {
   const socketRef = useRef<Socket | null>(null);
   const mensajesRef = useRef<MensajeChatData[]>([]);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const menusRef = useRef<HTMLDivElement>(null);
   const idSalaCargada = estadoSala.tipo === "lista" ? estadoSala.id : null;
 
@@ -515,12 +516,11 @@ export default function SalaPage() {
   const participantesUnicos = [...new Map(participantesEnLinea.map((participante) => [participante.uid, participante])).values()];
   const nombresEnLinea = participantesUnicos.map((participante) => participante.nombre || participante.username).filter(Boolean);
 
-  function enviarMensaje(evento: FormEvent<HTMLFormElement>) {
-    evento.preventDefault();
-    const texto = textoMensaje.trim();
+  function handleSend() {
+    const clean = textoMensaje.trim();
     const socket = socketRef.current;
     if (
-      !texto
+      !clean
       || !idSalaCargada
       || chatActual.tipo !== "activo"
       || !socket
@@ -528,11 +528,22 @@ export default function SalaPage() {
       || estaUsuarioActualSilenciado
     ) return;
 
-    socket.emit("chat:send", { roomId: idSalaCargada, texto }, (respuesta: { ok: boolean } | undefined) => {
-      if (respuesta?.ok) {
-        setTextoMensaje((actual) => actual === texto ? "" : actual);
-      }
-    });
+    socket.emit("chat:send", { roomId: idSalaCargada, texto: clean });
+    setTextoMensaje("");
+    inputRef.current?.focus();
+  }
+
+  function manejarTeclaMensaje(evento: ReactKeyboardEvent<HTMLInputElement>) {
+    if (evento.key !== "Enter") return;
+    evento.preventDefault();
+    if (!evento.shiftKey) {
+      handleSend();
+    }
+  }
+
+  function enviarFormulario(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    handleSend();
   }
 
   async function cambiarSilencio(miembro: MiembroSalaConEstado) {
@@ -661,9 +672,9 @@ export default function SalaPage() {
   const materia = uidPerfil ? obtenerMateria(uidPerfil, estadoSala.sala.id) : null;
 
   return (
-    <div className="min-h-full bg-[#F8FAFC] px-4 py-6 md:px-8">
-      <main className="mx-auto w-full max-w-6xl">
-        <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+    <div className="flex h-screen flex-col overflow-hidden bg-[#F8FAFC] px-4 py-4 md:px-8">
+      <main className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col">
+        <header className="mb-4 flex shrink-0 flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <h1 className="break-words text-2xl font-bold text-primary">{estadoSala.sala.nombre}</h1>
             <p className="mt-1 text-sm text-text-muted">
@@ -816,9 +827,9 @@ export default function SalaPage() {
           </div>
         </header>
 
-        <div className="grid grid-cols-1 gap-5">
-          <section className="flex min-h-[65vh] flex-col rounded-xl border border-border-decor bg-white shadow-sm">
-            <div className="flex items-center justify-between gap-3 border-b border-border-decor px-5 py-4">
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-5">
+          <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border-decor bg-white shadow-sm">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-decor px-5 py-4">
               <div>
                 <h2 className="font-semibold text-ink">Chat de la sala</h2>
                 <p className="mt-0.5 text-sm text-text-muted">Conversación visible para todos</p>
@@ -833,7 +844,7 @@ export default function SalaPage() {
 
             <div
               ref={messagesContainerRef}
-              className="min-h-[300px] flex-1 overflow-y-auto p-5"
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5"
               role="log"
               aria-live="polite"
               aria-label="Mensajes de la sala"
@@ -882,21 +893,23 @@ export default function SalaPage() {
               )}
             </div>
 
-            <div className="border-t border-border-decor p-4 sm:p-5">
+            <div className="shrink-0 border-t border-border-decor p-4 sm:p-5">
               {estaUsuarioActualSilenciado && (
                 <p role="status" aria-live="polite" className="mb-3 flex items-center gap-2 rounded-lg bg-primary-tint px-3 py-2 text-sm text-primary">
                   <MicOff aria-hidden="true" className="h-4 w-4 shrink-0" />
                   Has sido silenciado, no puedes enviar mensajes.
                 </p>
               )}
-              <form onSubmit={enviarMensaje} className="flex items-end gap-2" aria-label="Enviar mensaje">
+              <form onSubmit={enviarFormulario} className="flex items-end gap-2" aria-label="Enviar mensaje">
                 <div className="flex-1">
                   <Campo
                     id="mensaje"
                     etiqueta="Mensaje"
                     obligatorio={false}
+                    ref={inputRef}
                     value={textoMensaje}
                     onChange={(evento) => setTextoMensaje(evento.target.value)}
+                    onKeyDown={manejarTeclaMensaje}
                     placeholder="Escribe un mensaje"
                     disabled={chatActual.tipo !== "activo" || !socketConectado || estaUsuarioActualSilenciado}
                     etiquetaOculta
