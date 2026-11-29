@@ -7,20 +7,22 @@ const API_URL: string = import.meta.env.VITE_API_URL ?? "";
 // Los campos concretos dependen del documento en Firestore, por eso el tipo es abierto.
 export type MensajeBase = { id: string } & Record<string, unknown>;
 
-/** Respuesta del backend al obtener el historial de mensajes. */
-type HistorialBackend = {
+/** Mensaje devuelto por GET /api/rooms/:roomId/messages y el evento chat:message. */
+export type MensajeApi = {
   id: string;
+  roomId: string;
+  autorId: string;
   autorNombre: string;
-  creadoEn: string;
   texto: string;
+  createdAt: string;
 };
 
 /** Contrato: GET /api/rooms/:roomId/messages?limit=20&before=abc123 */
 export async function obtenerHistorialMensajes(
   roomId: string,
   signal?: AbortSignal
-): Promise<HistorialBackend[]> {
-  return peticion<HistorialBackend[]>(
+): Promise<MensajeApi[]> {
+  return peticion<MensajeApi[]>(
     `/api/rooms/${roomId}/messages?limit=50`,
     { signal, conSesion: true }
   );

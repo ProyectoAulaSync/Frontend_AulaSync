@@ -269,7 +269,7 @@ export default function PanelPage() {
                         e.stopPropagation();
                         void copiarId(sala.id);
                       }}
-                      className="btn btn[data-modal-close] p-0 ml-1 hover:bg-surface-alt"
+                      className="btn p-0 ml-1 hover:bg-surface-alt"
                       aria-label="Copiar ID"
                     >
                       <Copy className="h-4 w-4" aria-hidden="true" />
@@ -317,7 +317,14 @@ export default function PanelPage() {
                           <h2 className="text-xl font-bold text-ink break-words">{sala.nombre}</h2>
                         </div>
                       </div>
-                      {/* Las salas externas no tienen opciones de editar/eliminar */}
+                      <MenuOpciones
+                        opciones={[
+                          {
+                            texto: "Abandonar sala",
+                            onClick: () => quitarSalaExterna(sala.id),
+                          },
+                        ]}
+                      />
                     </div>
 
                     <div className="h-[1px] w-full bg-border-decor mb-4" />
@@ -330,20 +337,10 @@ export default function PanelPage() {
                           e.stopPropagation();
                           void copiarId(sala.id);
                         }}
-                        className="btn btn[data-modal-close] p-0 ml-1 hover:bg-surface-alt"
+                        className="btn p-0 ml-1 hover:bg-surface-alt"
                         aria-label="Copiar ID"
                       >
                         <Copy className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          quitarSalaExterna(sala.id);
-                        }}
-                        className="btn btn[data-modal-close] p-0 ml-1 hover:bg-surface-alt text-error"
-                        aria-label="Dejar de seguir sala"
-                      >
-                        <span className="h-4 w-4 text-error">✕</span>
                       </button>
                     </p>
 
