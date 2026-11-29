@@ -31,6 +31,27 @@ type MensajeChatData = {
   texto: string;
 };
 
+const CHAT_STORAGE_KEY = (roomId: string) => `aulasync:chat:${roomId}`;
+
+function cargarMensajesLocales(roomId: string): MensajeChatData[] {
+  try {
+    const raw = window.localStorage.getItem(CHAT_STORAGE_KEY(roomId));
+    if (!raw) return [];
+    const datos = JSON.parse(raw);
+    return Array.isArray(datos) ? datos : [];
+  } catch {
+    return [];
+  }
+}
+
+function guardarMensajesLocales(roomId: string, mensajes: MensajeChatData[]): void {
+  try {
+    window.localStorage.setItem(CHAT_STORAGE_KEY(roomId), JSON.stringify(mensajes));
+  } catch {
+    // Silencioso: si no se puede guardar, el chat sigue funcionando sin caché
+  }
+}
+
 type EstadoSala =
   | { tipo: "cargando" }
   | { tipo: "error"; id: string; noEncontrada: boolean }
@@ -117,6 +138,12 @@ export default function SalaPage() {
   useEffect(() => {
     if (estadoSala.tipo !== "lista" || !estadoSala.sala) return;
 
+    // Mostrar mensajes locales inmediatamente para evitar parpadeo
+    const mensajesLocales = cargarMensajesLocales(id!);
+    if (mensajesLocales.length > 0) {
+      setChat({ tipo: "activo", mensajes: mensajesLocales });
+    }
+
     obtenerHistorialMensajes(id!).then((mensajesBackend) => {
       const mensajes: MensajeChatData[] = mensajesBackend.map((m) => ({
         id: m.id,
@@ -124,7 +151,13 @@ export default function SalaPage() {
         hora: formatearHora(new Date(m.creadoEn)),
         texto: m.texto,
       }));
-      setChat({ tipo: "activo", mensajes });
+
+      // Fusionar: mensajes del backend son la fuente de verdad, locales se filtran para evitar duplicados
+      const idsBackend = new Set(mensajes.map((m) => m.id));
+      const mensajesCombinados = [...mensajes, ...mensajesLocales.filter((m) => !idsBackend.has(m.id))];
+
+      setChat({ tipo: "activo", mensajes: mensajesCombinados });
+      guardarMensajesLocales(id!, mensajesCombinados);
     });
   }, [estadoSala.tipo, estadoSala.tipo === "lista" ? estadoSala.sala.id : undefined]);
 
@@ -141,6 +174,16 @@ export default function SalaPage() {
         mensajesRef.current = actualizado;
         return { tipo: "activo", mensajes: actualizado };
       });
+      // Guardar mensaje recibido en caché local
+      try {
+        const actuales = cargarMensajesLocales(id!);
+        const idsExistentes = new Set(actuales.map((m) => m.id));
+        if (!idsExistentes.has(mensaje.id)) {
+          guardarMensajesLocales(id!, [...actuales, mensaje]);
+        }
+      } catch {
+        // Ignorar errores de almacenamiento
+      }
       requestAnimationFrame(() => {
         if (messagesContainerRef.current) {
           messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
@@ -286,6 +329,10 @@ export default function SalaPage() {
       setTextoMensaje("");
       return { tipo: "activo", mensajes: actualizado };
     });
+    // Guardar en caché local para persistencia al salir y volver a entrar
+    const mensajesActuales = chat.tipo === "activo" ? (chat as { tipo: "activo"; mensajes: MensajeChatData[] }).mensajes : [];
+    const mensajesConNuevo = [...mensajesActuales, mensaje];
+    guardarMensajesLocales(id!, mensajesConNuevo);
     // Scroll automático al último mensaje tras renderizar
     requestAnimationFrame(() => {
       if (messagesContainerRef.current) {

@@ -1,6 +1,7 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { BookOpen, Copy, Plus, Users, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { firebaseAuth } from "../services/firebase";
 import Boton from "../components/Boton";
 import Campo from "../components/Campo";
 import CargandoTarjetas from "../components/CargandoTarjetas";
@@ -15,6 +16,12 @@ import { useToast } from "../hooks/useToast";
 import { obtenerMateria, guardarMateria } from "../lib/materias";
 import { TIEMPO_MINIMO_MS } from "../lib/constantes";
 import { esAnfitrion } from "../lib/salas";
+import {
+  obtenerSalasExternas,
+  guardarSalaExterna,
+  eliminarSalaExterna,
+  type SalaExterna,
+} from "../lib/salasExternas";
 import { ApiError } from "../services/api";
 import { actualizarSala, eliminarSala, unirASala } from "../services/salas";
 
@@ -39,6 +46,7 @@ export default function PanelPage() {
   const [salaEntrandoId, setSalaEntrandoId] = useState("");
   const [salaEntrandoNombre, setSalaEntrandoNombre] = useState("");
   const [errorIdSala, setErrorIdSala] = useState(false);
+  const [salasExternas, setSalasExternas] = useState<SalaExterna[]>([]);
   const cargaMostradaEn = useRef<number | null>(null);
 
   useEffect(() => {
@@ -60,6 +68,10 @@ export default function PanelPage() {
     }, restante);
     return () => window.clearTimeout(temporizador);
   }, [estado.tipo, mostrarCarga]);
+
+  useEffect(() => {
+    setSalasExternas(obtenerSalasExternas());
+  }, []);
 
   function reintentarSalas() {
     setMostrarCarga(false);
@@ -114,6 +126,11 @@ export default function PanelPage() {
     }
   };
 
+  const quitarSalaExterna = (salaId: string) => {
+    eliminarSalaExterna(salaId);
+    setSalasExternas(obtenerSalasExternas());
+  };
+
   const confirmarEntrarSala = () => {
     setMostrarModalEntrarSala(false);
     if (salaEntrandoId) {
@@ -156,7 +173,7 @@ export default function PanelPage() {
       <div className="mt-8">
         {estado.tipo === "listo" && (
           <p className="mb-5 font-heading font-semibold" aria-live="polite">
-            {estado.salas.length} {estado.salas.length === 1 ? "sala" : "salas"}
+            {estado.salas.length + salasExternas.length === 1 ? `${estado.salas.length + salasExternas.length} sala` : `${estado.salas.length + salasExternas.length} salas`}
           </p>
         )}
 
@@ -178,11 +195,11 @@ export default function PanelPage() {
           />
         )}
 
-        {estado.tipo === "listo" && !mostrarCarga && estado.salas.length === 0 && (
+        {estado.tipo === "listo" && !mostrarCarga && estado.salas.length === 0 && salasExternas.length === 0 && (
           <EstadoVacio
             icono={<Users className="h-10 w-10 text-primary" />}
             titulo="Aún no tienes salas"
-            texto="Crea tu primera sala y organiza un espacio colaborativo para estudiar con tu grupo."
+            texto="Crea tu primera sala o únete a una con un ID."
             acciones={
               <Link
                 to="/salas/nueva"
@@ -222,13 +239,13 @@ export default function PanelPage() {
                         ? [
                             {
                               texto: "Editar sala",
-                                onClick: () => {
-                                  if (!perfil) return;
-                                  setSalaEditandoId(sala.id);
-                                  setNombreSalaEdit(sala.nombre);
-                                  setMateriaSalaEdit(obtenerMateria(perfil.uid, sala.id) ?? "");
-                                  setMostrarModalEditarSala(true);
-                                },
+                              onClick: () => {
+                                if (!perfil) return;
+                                setSalaEditandoId(sala.id);
+                                setNombreSalaEdit(sala.nombre);
+                                setMateriaSalaEdit(obtenerMateria(perfil.uid, sala.id) ?? "");
+                                setMostrarModalEditarSala(true);
+                              },
                             },
                             {
                               texto: "Eliminar sala",
@@ -276,6 +293,78 @@ export default function PanelPage() {
               );
             })}
           </ul>
+        )}
+
+        {/* Salas externas (unidas con un ID) */}
+        {salasExternas.length > 0 && (
+          <div className="mt-8">
+            <h2 className="text-lg font-semibold text-ink mb-4">Salas a las que te has unido</h2>
+            <ul className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+              {salasExternas.map((sala) => {
+                const materia = perfil ? obtenerMateria(perfil.uid, sala.id) : null;
+                return (
+                  <li
+                    key={sala.id}
+                    className="relative flex flex-col rounded-2xl border border-border-decor bg-white shadow-sm p-6 hover:shadow-md transition-shadow duration-200 ease-out"
+                  >
+                    <div className="flex justify-between items-start mb-4">
+                      <div className="flex items-center gap-2">
+                        <div className="flex-shrink-0 h-10 w-10 rounded-lg bg-primary flex items-center justify-center text-white">
+                          <BookOpen className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <p className="text-xs font-semibold text-primary uppercase tracking-wide">{materia ?? "Sin asignar"}</p>
+                          <h2 className="text-xl font-bold text-ink break-words">{sala.nombre}</h2>
+                        </div>
+                      </div>
+                      {/* Las salas externas no tienen opciones de editar/eliminar */}
+                    </div>
+
+                    <div className="h-[1px] w-full bg-border-decor mb-4" />
+
+                    <p className="mt-3 break-all flex items-center gap-2 text-sm text-text-muted">
+                      <span>ID:</span>
+                      <span className="flex-shrink-0 truncate max-w-[120px]">{sala.id}</span>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void copiarId(sala.id);
+                        }}
+                        className="btn btn[data-modal-close] p-0 ml-1 hover:bg-surface-alt"
+                        aria-label="Copiar ID"
+                      >
+                        <Copy className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          quitarSalaExterna(sala.id);
+                        }}
+                        className="btn btn[data-modal-close] p-0 ml-1 hover:bg-surface-alt text-error"
+                        aria-label="Dejar de seguir sala"
+                      >
+                        <span className="h-4 w-4 text-error">✕</span>
+                      </button>
+                    </p>
+
+                    <div className="mt-auto pt-6 flex items-center gap-3">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSalaEntrandoId(sala.id);
+                          setSalaEntrandoNombre(sala.nombre);
+                          setMostrarModalEntrarSala(true);
+                        }}
+                        className="btn-entrar-sala"
+                      >
+                        Entrar
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         )}
       </div>
 
@@ -325,6 +414,34 @@ export default function PanelPage() {
                   try {
                     await unirASala(idSala);
                     setErrorIdSala(false);
+                    // Guardar como sala externa para poder unirse de nuevo más tarde
+                    try {
+                      const respuesta = await fetch(
+                        `${import.meta.env.VITE_API_URL ?? ""}/api/rooms/${encodeURIComponent(idSala)}`,
+                        {
+                          headers: {
+                            Authorization: `Bearer ${(await firebaseAuth.currentUser?.getIdToken()) ?? ""}`,
+                          },
+                        }
+                      );
+                      if (respuesta.ok) {
+                        const datos = await respuesta.json();
+                        guardarSalaExterna({
+                          id: datos.id,
+                          nombre: datos.nombre,
+                          anfitrionId: datos.anfitriónId,
+                        });
+                        setSalasExternas(obtenerSalasExternas());
+                      }
+                    } catch {
+                      // Si no se puede obtener el nombre, guardar con el ID como nombre
+                      guardarSalaExterna({
+                        id: idSala,
+                        nombre: idSala,
+                        anfitrionId: idSala,
+                      });
+                      setSalasExternas(obtenerSalasExternas());
+                    }
                     navegar(`/salas/${encodeURIComponent(idSala)}`);
                   } catch {
                     setErrorIdSala(true);
