@@ -2,8 +2,10 @@ import { BookOpen, LogOut, UserRound, Users, Video } from "lucide-react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import Avatar from "./Avatar";
 import { useAuth } from "../hooks/useAuth";
+import { useCall } from "../hooks/useCall";
 import { useToast } from "../hooks/useToast";
 import { cerrarSesion } from "../services/auth";
+import { desconectar } from "../services/realtime";
 import Boton from "./Boton";
 
 const enlaceMovil = ({ isActive }: { isActive: boolean }) =>
@@ -18,6 +20,7 @@ const enlaceLateral = ({ isActive }: { isActive: boolean }) =>
 
 export default function Layout() {
   const { estado, perfil } = useAuth();
+  const { inCall, isJoining, leaveCall } = useCall();
   const navegar = useNavigate();
   const location = useLocation();
   const { mostrarAviso } = useToast();
@@ -26,6 +29,10 @@ export default function Layout() {
   const perfilCompleto = conSesion && perfil.profileComplete;
 
   function salir() {
+    if (inCall || isJoining) {
+      leaveCall();
+      desconectar();
+    }
     // Cerrar sesión lleva al inicio. Se navega primero para que la ruta protegida no mande a «Iniciar sesión».
     navegar("/");
     void cerrarSesion();

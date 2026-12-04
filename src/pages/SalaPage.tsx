@@ -1,5 +1,5 @@
 import { useNavigate, useParams } from "react-router-dom";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { Socket } from "socket.io-client";
 import {
   AlertCircle,
@@ -11,8 +11,10 @@ import {
   Settings,
   Users,
   UserX,
+  Video,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import Boton from "../components/Boton";
 import Campo from "../components/Campo";
@@ -21,9 +23,24 @@ import ModalConfirmacion from "../components/ModalConfirmacion";
 import MenuOpciones from "../components/MenuOpciones";
 import MensajeChat from "../components/MensajeChat";
 import SkeletonMensajes from "../components/SkeletonMensaje";
+import AllParticipantsModal from "../components/call/AllParticipantsModal";
+import PreJoinCallModal from "../components/call/PreJoinCallModal";
+import VideoCallStage from "../components/call/VideoCallStage";
+import {
+  construirParticipantesLlamada,
+  seleccionarParticipanteDestacado,
+} from "../components/call/types";
 import { useAuth } from "../hooks/useAuth";
+import { useCall } from "../hooks/useCall";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { useToast } from "../hooks/useToast";
+import {
+  claveDiaLocal,
+  formatearFechaCompletaConDia,
+  formatearHoraMensaje,
+  formatearSeparadorFecha,
+  parsearFechaMensaje,
+} from "../lib/fechasChat";
 import { esAnfitrion } from "../lib/salas";
 import { eliminarSalaExterna } from "../lib/salasExternas";
 import { obtenerMateria } from "../lib/materias";
@@ -52,6 +69,7 @@ type MensajeChatData = {
   autorId: string;
   nombre: string;
   hora: string;
+  fechaMs: number | null;
   texto: string;
 };
 type ChatEstado =
@@ -65,41 +83,14 @@ type EstadoSala =
 type ErrorRealtime = { code?: string; message?: string; roomId?: string };
 type DatosSalaUnida = { roomId: string; participants: ParticipanteOnline[]; silenciados?: string[] };
 
-function formatearHora(valor: unknown): string {
-  let fecha: Date | null = null;
-
-  if (valor instanceof Date) {
-    fecha = valor;
-  } else if (typeof valor === "string" || typeof valor === "number") {
-    fecha = new Date(valor);
-  } else if (valor && typeof valor === "object") {
-    const timestamp = valor as {
-      _seconds?: unknown;
-      seconds?: unknown;
-      toDate?: () => Date;
-    };
-    if (typeof timestamp.toDate === "function") {
-      fecha = timestamp.toDate();
-    } else {
-      const segundos = timestamp._seconds ?? timestamp.seconds;
-      if (typeof segundos === "number" && Number.isFinite(segundos)) {
-        fecha = new Date(segundos * 1000);
-      }
-    }
-  }
-
-  if (!fecha || Number.isNaN(fecha.getTime())) return "--:--";
-  const horas = fecha.getHours().toString().padStart(2, "0");
-  const minutos = fecha.getMinutes().toString().padStart(2, "0");
-  return `${horas}:${minutos}`;
-}
-
 function mapearMensaje(mensaje: MensajeApi): MensajeChatData {
+  const fecha = parsearFechaMensaje(mensaje.createdAt);
   return {
     id: mensaje.id,
     autorId: mensaje.autorId,
     nombre: mensaje.autorNombre,
-    hora: formatearHora(mensaje.createdAt),
+    hora: formatearHoraMensaje(fecha ?? mensaje.createdAt),
+    fechaMs: fecha ? fecha.getTime() : null,
     texto: mensaje.texto,
   };
 }
@@ -158,6 +149,9 @@ export default function SalaPage() {
   const [errorExpulsion, setErrorExpulsion] = useState<string | null>(null);
   const [intentoSala, setIntentoSala] = useState(0);
   const [intentoChat, setIntentoChat] = useState(0);
+  const [socketActivo, setSocketActivo] = useState<Socket | null>(null);
+  const [mostrarTodosEnLlamada, setMostrarTodosEnLlamada] = useState(false);
+  const [mostrarPreJoinModal, setMostrarPreJoinModal] = useState(false);
   const socketRef = useRef<Socket | null>(null);
   const mensajesRef = useRef<MensajeChatData[]>([]);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
@@ -167,7 +161,46 @@ export default function SalaPage() {
 
   usePageTitle("Sala");
 
+  const isRoomJoinedRealtime = Boolean(idSalaCargada && presenciaSala.roomId === idSalaCargada);
+  const llamada = useCall();
+  const cleanupCallRef = useRef(llamada.cleanupCall);
+  const activeCallRoomIdRef = useRef(llamada.activeRoomId);
+  const inCallRef = useRef(llamada.inCall);
+  const isJoiningRef = useRef(llamada.isJoining);
+  useEffect(() => {
+    cleanupCallRef.current = llamada.cleanupCall;
+    activeCallRoomIdRef.current = llamada.activeRoomId;
+    inCallRef.current = llamada.inCall;
+    isJoiningRef.current = llamada.isJoining;
+  }, [llamada.cleanupCall, llamada.activeRoomId, llamada.inCall, llamada.isJoining]);
+
+  const salaCargadaNombre = estadoSala.tipo === "lista" ? estadoSala.sala.nombre : undefined;
+  const salaCargadaAnfitrionId = estadoSala.tipo === "lista" ? (estadoSala.sala.anfitrionId ?? null) : undefined;
+  const syncRoomMeta = llamada.syncRoomMeta;
+
+  useEffect(() => {
+    if (!idSalaCargada || llamada.activeRoomId !== idSalaCargada) return;
+    syncRoomMeta({
+      roomId: idSalaCargada,
+      roomName: salaCargadaNombre,
+      anfitrionId: salaCargadaAnfitrionId,
+      socket: socketActivo,
+      isRoomJoined: isRoomJoinedRealtime,
+      members: miembros,
+    });
+  }, [
+    idSalaCargada,
+    llamada.activeRoomId,
+    salaCargadaNombre,
+    salaCargadaAnfitrionId,
+    socketActivo,
+    isRoomJoinedRealtime,
+    miembros,
+    syncRoomMeta,
+  ]);
+
   const manejarAccesoDenegado = useCallback((roomId: string, mensaje: string) => {
+    cleanupCallRef.current(false);
     eliminarSalaExterna(roomId);
     desconectar();
     mostrarAviso(mensaje, "info");
@@ -371,6 +404,7 @@ export default function SalaPage() {
     };
     const onSalaEliminada = (datos: { roomId: string; message: string }) => {
       if (datos.roomId !== roomId) return;
+      cleanupCallRef.current(false);
       eliminarSalaExterna(roomId);
       desconectar();
       mostrarAviso(datos.message || "La sala fue eliminada por el anfitrión.", "info");
@@ -400,6 +434,7 @@ export default function SalaPage() {
     };
     const onConnect = () => {
       setSalaConectadaId(roomId);
+      setSocketActivo(socket);
       setErrorRealtimeSala(null);
       socket?.emit("room:join", { roomId });
     };
@@ -471,7 +506,9 @@ export default function SalaPage() {
 
     return () => {
       controlador.abort();
-      socket?.emit("room:leave", { roomId });
+      const mantenerLlamadaActiva =
+        activeCallRoomIdRef.current === roomId && (inCallRef.current || isJoiningRef.current);
+
       socket?.off("room:joined", onSalaUnida);
       socket?.off("room:user-joined", onUsuarioUnido);
       socket?.off("room:user-left", onUsuarioSalio);
@@ -484,8 +521,13 @@ export default function SalaPage() {
       socket?.off("connect", onConnect);
       socket?.off("disconnect", onDisconnect);
       socket?.off("connect_error", onConnectError);
-      if (socketRef.current === socket) socketRef.current = null;
-      desconectar();
+
+      if (!mantenerLlamadaActiva) {
+        socket?.emit("room:leave", { roomId });
+        if (socketRef.current === socket) socketRef.current = null;
+        setSocketActivo(null);
+        desconectar();
+      }
     };
   }, [
     estadoSala.tipo,
@@ -639,6 +681,13 @@ export default function SalaPage() {
 
   function salirDeSala() {
     setMostrarConfirmacionSalida(false);
+    if (llamada.activeRoomId === id && (llamada.inCall || llamada.isJoining)) {
+      llamada.leaveCall();
+    }
+    if (id) {
+      socketRef.current?.emit("room:leave", { roomId: id });
+    }
+    desconectar();
     navigate("/panel");
   }
 
@@ -671,9 +720,49 @@ export default function SalaPage() {
 
   const materia = uidPerfil ? obtenerMateria(uidPerfil, estadoSala.sala.id) : null;
 
+  const estaEnLlamadaDeEstaSala = Boolean(
+    idSalaCargada && llamada.activeRoomId === idSalaCargada && llamada.inCall,
+  );
+  const estaUniendoseAEstaSala = Boolean(
+    idSalaCargada && llamada.activeRoomId === idSalaCargada && llamada.isJoining,
+  );
+
+  const nombreLocalLlamada = `${perfil?.nombres ?? ""} ${perfil?.apellidos ?? ""}`.trim()
+    || perfil?.username
+    || uidPerfil
+    || "Tú";
+  const miembrosPorUid = new Map(miembros.map((miembro) => [miembro.uid, miembro]));
+  const {
+    participanteLocal: participanteLocalLlamada,
+    participantesRemotos: participantesRemotosLlamada,
+    participantes: participantesEnLlamada,
+  } = construirParticipantesLlamada({
+    uidLocal: uidPerfil,
+    nombreLocal: nombreLocalLlamada,
+    usernameLocal: perfil?.username ?? "",
+    avatarLocal: perfil?.avatar ?? null,
+    esAnfitrionLocal: esLaPersonaAnfitriona,
+    anfitrionId: estadoSala.sala.anfitrionId ?? null,
+    audioEnabled: llamada.audioEnabled,
+    videoEnabled: llamada.videoEnabled,
+    localStream: llamada.localStream,
+    remotePeers: llamada.remotePeers,
+    miembrosPorUid,
+  });
+  const participanteDestacado = seleccionarParticipanteDestacado({
+    pinnedUid: llamada.pinnedUid,
+    participantes: participantesEnLlamada,
+    participantesRemotos: participantesRemotosLlamada,
+    participanteLocal: participanteLocalLlamada,
+  });
+  const otrosParticipantesLlamada = participantesEnLlamada.filter(
+    (participante) => participante.uid !== participanteDestacado.uid,
+  );
+  const mostrarVistaDividida = estaEnLlamadaDeEstaSala && !llamada.isPip;
+
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#F8FAFC] px-4 py-4 md:px-8">
-      <main className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col">
+    <div className="flex h-screen flex-col overflow-hidden bg-slate-50 px-4 py-4 md:px-8">
+      <main className={`mx-auto flex min-h-0 w-full ${mostrarVistaDividida ? "max-w-7xl" : "max-w-6xl"} flex-1 flex-col`}>
         <header className="mb-4 flex shrink-0 flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <h1 className="break-words text-2xl font-bold text-primary">{estadoSala.sala.nombre}</h1>
@@ -690,6 +779,20 @@ export default function SalaPage() {
           </div>
 
           <div ref={menusRef} className="relative flex flex-wrap items-center gap-2">
+            {!estaEnLlamadaDeEstaSala && (
+              <Boton
+                variante="primary"
+                cargando={estaUniendoseAEstaSala}
+                textoCargando="Conectando..."
+                disabled={!socketConectado}
+                aria-label="Unirse a llamada"
+                onClick={() => setMostrarPreJoinModal(true)}
+                icono={<Video aria-hidden="true" className="h-4 w-4" />}
+              >
+                Unirse a llamada
+              </Boton>
+            )}
+
             <button
               type="button"
               className="btn btn-neutral"
@@ -827,8 +930,65 @@ export default function SalaPage() {
           </div>
         </header>
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-5">
-          <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border-decor bg-white shadow-sm">
+        <div aria-live="polite" className={llamada.callNotice ? "mb-3 shrink-0" : "sr-only"}>
+          {llamada.callNotice && (
+            <div
+              role="status"
+              className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-700 shadow-sm"
+            >
+              <div className="flex items-center gap-2">
+                <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-blue-600" />
+                <span>{llamada.callNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={llamada.clearNotice}
+                aria-label="Cerrar aviso de llamada"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+              >
+                <X aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div
+          className={
+            mostrarVistaDividida
+              ? "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto lg:flex-row lg:overflow-hidden"
+              : "grid min-h-0 flex-1 grid-cols-1 gap-5"
+          }
+        >
+          {mostrarVistaDividida && (
+            <VideoCallStage
+              destacado={participanteDestacado}
+              otrosParticipantes={otrosParticipantesLlamada}
+              totalEnLlamada={participantesEnLlamada.length}
+              pinnedUid={llamada.pinnedUid}
+              esAnfitrionActual={esLaPersonaAnfitriona}
+              audioEnabled={llamada.audioEnabled}
+              videoEnabled={llamada.videoEnabled}
+              onToggleAudio={() => void llamada.toggleAudio()}
+              onToggleVideo={() => void llamada.toggleVideo()}
+              onEnterPip={() => llamada.setIsPip(true)}
+              onLeaveCall={() => {
+                setMostrarTodosEnLlamada(false);
+                llamada.leaveCall();
+              }}
+              onOpenAllParticipants={() => setMostrarTodosEnLlamada(true)}
+              onTogglePin={llamada.togglePin}
+              onMutePeer={llamada.mutePeer}
+              onDisableVideoPeer={llamada.disablePeerVideo}
+            />
+          )}
+
+          <section
+            className={
+              mostrarVistaDividida
+                ? "flex min-h-[320px] w-full shrink-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm lg:min-h-0 lg:w-[380px] xl:w-[420px]"
+                : "flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border-decor bg-white shadow-sm"
+            }
+          >
             <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-decor px-5 py-4">
               <div>
                 <h2 className="font-semibold text-ink">Chat de la sala</h2>
@@ -879,15 +1039,50 @@ export default function SalaPage() {
                       <p className="mt-1 text-sm text-text-muted">Escribe el primero.</p>
                     </div>
                   ) : (
-                    mensajes.map((mensaje) => (
-                      <MensajeChat
-                        key={mensaje.id}
-                        texto={mensaje.texto}
-                        nombre={mensaje.nombre}
-                        hora={mensaje.hora}
-                        esPropio={mensaje.autorId === uidPerfil}
-                      />
-                    ))
+                    mensajes.map((mensaje, indice) => {
+                      const fechaMsg = mensaje.fechaMs !== null ? new Date(mensaje.fechaMs) : null;
+                      const mensajeAnterior = indice > 0 ? mensajes[indice - 1] : null;
+                      const fechaAnterior =
+                        mensajeAnterior && mensajeAnterior.fechaMs !== null
+                          ? new Date(mensajeAnterior.fechaMs)
+                          : null;
+                      const cambiaDia =
+                        fechaMsg !== null &&
+                        (fechaAnterior === null ||
+                          claveDiaLocal(fechaMsg) !== claveDiaLocal(fechaAnterior));
+                      const separador = cambiaDia && fechaMsg ? formatearSeparadorFecha(fechaMsg) : null;
+                      const fechaCompleta = cambiaDia && fechaMsg ? formatearFechaCompletaConDia(fechaMsg) : null;
+
+                      return (
+                        <Fragment key={mensaje.id}>
+                          {separador && fechaCompleta && (
+                            <div className="my-3 flex justify-center">
+                              <div
+                                tabIndex={0}
+                                title={fechaCompleta}
+                                className="group relative inline-flex items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+                              >
+                                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
+                                  {separador}
+                                </span>
+                                <span
+                                  role="tooltip"
+                                  className="pointer-events-none absolute bottom-full z-20 mb-1.5 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-medium text-white opacity-0 shadow-md transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
+                                >
+                                  {fechaCompleta}
+                                </span>
+                              </div>
+                            </div>
+                          )}
+                          <MensajeChat
+                            texto={mensaje.texto}
+                            nombre={mensaje.nombre}
+                            hora={mensaje.hora}
+                            esPropio={mensaje.autorId === uidPerfil}
+                          />
+                        </Fragment>
+                      );
+                    })
                   )}
                 </>
               )}
@@ -964,6 +1159,37 @@ export default function SalaPage() {
         textoConfirmando="Saliendo..."
         onCerrar={() => setMostrarConfirmacionSalida(false)}
         onConfirmar={salirDeSala}
+      />
+
+      <PreJoinCallModal
+        abierto={mostrarPreJoinModal}
+        cargando={estaUniendoseAEstaSala}
+        onCerrar={() => setMostrarPreJoinModal(false)}
+        onConfirmar={(opciones) => {
+          setMostrarPreJoinModal(false);
+          if (!socketActivo || !idSalaCargada) return;
+          void llamada.joinRoomCall({
+            roomId: idSalaCargada,
+            roomName: estadoSala.sala.nombre,
+            anfitrionId: estadoSala.sala.anfitrionId ?? null,
+            socket: socketActivo,
+            isRoomJoined: isRoomJoinedRealtime,
+            audio: opciones.audio,
+            video: opciones.video,
+            members: miembros,
+          });
+        }}
+      />
+
+      <AllParticipantsModal
+        abierto={estaEnLlamadaDeEstaSala && mostrarTodosEnLlamada}
+        participantes={participantesEnLlamada}
+        pinnedUid={llamada.pinnedUid}
+        esAnfitrionActual={esLaPersonaAnfitriona}
+        onCerrar={() => setMostrarTodosEnLlamada(false)}
+        onTogglePin={llamada.togglePin}
+        onMutePeer={llamada.mutePeer}
+        onDisableVideoPeer={llamada.disablePeerVideo}
       />
     </div>
   );

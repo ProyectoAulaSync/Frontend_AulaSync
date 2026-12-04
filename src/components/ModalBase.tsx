@@ -14,7 +14,7 @@ type Props = {
   confirmando?: boolean;
   rol?: "dialog" | "alertdialog";
   nivelTitulo?: "h1" | "h2";
-  ancho?: "max-w-md" | "max-w-xl";
+  ancho?: "max-w-md" | "max-w-xl" | "max-w-3xl";
   mostrarCerrar?: boolean;
   pantallaCompletaMovil?: boolean;
   selectorFocoInicial?: string;

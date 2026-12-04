@@ -28,6 +28,17 @@ export async function obtenerHistorialMensajes(
   );
 }
 
+/** Contrato: GET /api/webrtc/ice-servers -> { iceServers: RTCIceServer[] } o RTCIceServer[] */
+export async function obtenerServidoresIce(signal?: AbortSignal): Promise<RTCIceServer[]> {
+  const respuesta = await peticion<{ iceServers?: RTCIceServer[] } | RTCIceServer[]>(
+    "/api/webrtc/ice-servers",
+    { signal, conSesion: true },
+  );
+  if (Array.isArray(respuesta)) return respuesta;
+  if (respuesta && Array.isArray(respuesta.iceServers)) return respuesta.iceServers;
+  return [];
+}
+
 /** Cuerpo de error que devuelve el backend: { error: { code, message, field?, fields? } } */
 type CuerpoError = {
   error?: {
