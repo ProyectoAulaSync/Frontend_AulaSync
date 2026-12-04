@@ -42,6 +42,10 @@ export type CallContextValue = {
   pinnedUid: string | null;
   isPip: boolean;
   callNotice: string | null;
+  audioDevices: MediaDeviceInfo[];
+  videoDevices: MediaDeviceInfo[];
+  selectedAudioDeviceId: string;
+  selectedVideoDeviceId: string;
   setIsPip: (value: boolean) => void;
   joinRoomCall: (params: JoinRoomCallParams) => Promise<void>;
   syncRoomMeta: (params: SyncRoomMetaParams) => void;
@@ -50,9 +54,13 @@ export type CallContextValue = {
   expandCall: () => void;
   toggleAudio: () => Promise<void>;
   toggleVideo: () => Promise<void>;
+  selectAudioDevice: (deviceId: string) => Promise<void>;
+  selectVideoDevice: (deviceId: string) => Promise<void>;
   togglePin: (uid: string) => void;
   mutePeer: (uid: string) => void;
+  unmutePeer: (uid: string) => void;
   disablePeerVideo: (uid: string) => void;
+  enablePeerVideo: (uid: string) => void;
   clearNotice: () => void;
 };
 

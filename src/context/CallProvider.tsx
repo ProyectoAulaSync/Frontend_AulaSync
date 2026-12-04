@@ -261,6 +261,10 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       pinnedUid: llamada.pinnedUid,
       isPip: llamada.isPip,
       callNotice: llamada.callNotice,
+      audioDevices: llamada.audioDevices,
+      videoDevices: llamada.videoDevices,
+      selectedAudioDeviceId: llamada.selectedAudioDeviceId,
+      selectedVideoDeviceId: llamada.selectedVideoDeviceId,
       setIsPip: llamada.setIsPip,
       joinRoomCall,
       syncRoomMeta,
@@ -269,9 +273,13 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       expandCall,
       toggleAudio: llamada.toggleAudio,
       toggleVideo: llamada.toggleVideo,
+      selectAudioDevice: llamada.selectAudioDevice,
+      selectVideoDevice: llamada.selectVideoDevice,
       togglePin: llamada.togglePin,
       mutePeer: llamada.mutePeer,
+      unmutePeer: llamada.unmutePeer,
       disablePeerVideo: llamada.disablePeerVideo,
+      enablePeerVideo: llamada.enablePeerVideo,
       clearNotice: llamada.clearNotice,
     }),
     [
@@ -281,10 +289,12 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       expandCall,
       joinRoomCall,
       leaveCall,
+      llamada.audioDevices,
       llamada.audioEnabled,
       llamada.callNotice,
       llamada.clearNotice,
       llamada.disablePeerVideo,
+      llamada.enablePeerVideo,
       llamada.hasAudioTrack,
       llamada.hasVideoTrack,
       llamada.inCall,
@@ -294,10 +304,16 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       llamada.mutePeer,
       llamada.pinnedUid,
       llamada.remotePeers,
+      llamada.selectAudioDevice,
+      llamada.selectVideoDevice,
+      llamada.selectedAudioDeviceId,
+      llamada.selectedVideoDeviceId,
       llamada.setIsPip,
       llamada.toggleAudio,
       llamada.togglePin,
       llamada.toggleVideo,
+      llamada.unmutePeer,
+      llamada.videoDevices,
       llamada.videoEnabled,
       syncRoomMeta,
     ],
@@ -323,7 +339,9 @@ export default function CallProvider({ children }: { children: ReactNode }) {
           onLeaveCall={leaveCall}
           onTogglePin={llamada.togglePin}
           onMutePeer={llamada.mutePeer}
+          onUnmutePeer={llamada.unmutePeer}
           onDisableVideoPeer={llamada.disablePeerVideo}
+          onEnableVideoPeer={llamada.enablePeerVideo}
           onUnsupportedExternalPip={() =>
             mostrarAviso(
               "El navegador bloqueó la ventana flotante externa. Permite las ventanas emergentes para abrirla.",
