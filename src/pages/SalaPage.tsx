@@ -6,6 +6,7 @@ import {
   ChevronDown,
   LogOut,
   MicOff,
+  PhoneOff,
   RotateCw,
   Send,
   Settings,
@@ -71,6 +72,7 @@ type MensajeChatData = {
   hora: string;
   fechaMs: number | null;
   texto: string;
+  tipo?: "user" | "system";
 };
 type ChatEstado =
   | { tipo: "cargando"; roomId: string }
@@ -92,6 +94,7 @@ function mapearMensaje(mensaje: MensajeApi): MensajeChatData {
     hora: formatearHoraMensaje(fecha ?? mensaje.createdAt),
     fechaMs: fecha ? fecha.getTime() : null,
     texto: mensaje.texto,
+    tipo: mensaje.tipo === "system" ? "system" : "user",
   };
 }
 
@@ -1056,7 +1059,7 @@ export default function SalaPage() {
                       return (
                         <Fragment key={mensaje.id}>
                           {separador && fechaCompleta && (
-                            <div className="my-3 flex justify-center">
+                            <div className="w-full flex justify-center my-3">
                               <div
                                 tabIndex={0}
                                 title={fechaCompleta}
@@ -1074,12 +1077,26 @@ export default function SalaPage() {
                               </div>
                             </div>
                           )}
-                          <MensajeChat
-                            texto={mensaje.texto}
-                            nombre={mensaje.nombre}
-                            hora={mensaje.hora}
-                            esPropio={mensaje.autorId === uidPerfil}
-                          />
+                          {mensaje.tipo === "system" || mensaje.autorId === "system" ? (
+                            <div className="w-full flex justify-center my-2">
+                              <div className="inline-flex items-center gap-1.5 bg-blue-50 text-blue-700 border border-blue-200 text-xs font-medium px-3 py-1 rounded-full">
+                                {mensaje.texto.toLowerCase().includes("finalizada") ? (
+                                  <PhoneOff aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                                ) : mensaje.texto.toLowerCase().includes("iniciada") ? (
+                                  <Video aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                                ) : null}
+                                <span>{mensaje.texto}</span>
+                                <span className="text-blue-500">{mensaje.hora}</span>
+                              </div>
+                            </div>
+                          ) : (
+                            <MensajeChat
+                              texto={mensaje.texto}
+                              nombre={mensaje.nombre}
+                              hora={mensaje.hora}
+                              esPropio={mensaje.autorId === uidPerfil}
+                            />
+                          )}
                         </Fragment>
                       );
                     })
