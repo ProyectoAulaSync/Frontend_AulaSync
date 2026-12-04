@@ -51,7 +51,7 @@ function Rutas() {
 
           <Route path="/ayuda" element={<PaginaPendiente titulo="Centro de ayuda" />} />
           <Route path="/accesibilidad" element={<PaginaPendiente titulo="Accesibilidad" />} />
-          <Route path="/base-tecnica" element={<BaseTecnicaPage />} />
+          {import.meta.env.DEV && <Route path="/base-tecnica" element={<BaseTecnicaPage />} />}
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>
