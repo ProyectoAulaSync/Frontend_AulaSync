@@ -971,6 +971,12 @@ export default function SalaPage() {
               esAnfitrionActual={esLaPersonaAnfitriona}
               audioEnabled={llamada.audioEnabled}
               videoEnabled={llamada.videoEnabled}
+              audioDevices={llamada.audioDevices}
+              videoDevices={llamada.videoDevices}
+              selectedAudioDeviceId={llamada.selectedAudioDeviceId}
+              selectedVideoDeviceId={llamada.selectedVideoDeviceId}
+              selectAudioDevice={llamada.selectAudioDevice}
+              selectVideoDevice={llamada.selectVideoDevice}
               onToggleAudio={() => void llamada.toggleAudio()}
               onToggleVideo={() => void llamada.toggleVideo()}
               onEnterPip={() => llamada.setIsPip(true)}
@@ -981,7 +987,9 @@ export default function SalaPage() {
               onOpenAllParticipants={() => setMostrarTodosEnLlamada(true)}
               onTogglePin={llamada.togglePin}
               onMutePeer={llamada.mutePeer}
+              onUnmutePeer={llamada.unmutePeer}
               onDisableVideoPeer={llamada.disablePeerVideo}
+              onEnableVideoPeer={llamada.enablePeerVideo}
             />
           )}
 
@@ -1206,7 +1214,9 @@ export default function SalaPage() {
         onCerrar={() => setMostrarTodosEnLlamada(false)}
         onTogglePin={llamada.togglePin}
         onMutePeer={llamada.mutePeer}
+        onUnmutePeer={llamada.unmutePeer}
         onDisableVideoPeer={llamada.disablePeerVideo}
+        onEnableVideoPeer={llamada.enablePeerVideo}
       />
     </div>
   );

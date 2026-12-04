@@ -41,7 +41,9 @@ type CallPipWindowProps = {
   onLeaveCall: () => void;
   onTogglePin: (uid: string) => void;
   onMutePeer: (uid: string) => void;
+  onUnmutePeer?: (uid: string) => void;
   onDisableVideoPeer: (uid: string) => void;
+  onEnableVideoPeer?: (uid: string) => void;
   onUnsupportedExternalPip?: () => void;
 };
 
@@ -76,7 +78,9 @@ export default function CallPipWindow({
   onLeaveCall,
   onTogglePin,
   onMutePeer,
+  onUnmutePeer,
   onDisableVideoPeer,
+  onEnableVideoPeer,
   onUnsupportedExternalPip,
 }: CallPipWindowProps) {
   const asideRef = useRef<HTMLElement>(null);
@@ -260,7 +264,9 @@ export default function CallPipWindow({
           esAnfitrionActual={esAnfitrionActual}
           onTogglePin={onTogglePin}
           onMutePeer={onMutePeer}
+          onUnmutePeer={onUnmutePeer}
           onDisableVideoPeer={onDisableVideoPeer}
+          onEnableVideoPeer={onEnableVideoPeer}
         />
       </div>
 

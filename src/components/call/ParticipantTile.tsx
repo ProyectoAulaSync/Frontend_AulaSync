@@ -10,7 +10,9 @@ type ParticipantTileProps = {
   esAnfitrionActual: boolean;
   onTogglePin: (uid: string) => void;
   onMutePeer: (uid: string) => void;
+  onUnmutePeer?: (uid: string) => void;
   onDisableVideoPeer: (uid: string) => void;
+  onEnableVideoPeer?: (uid: string) => void;
 };
 
 export default function ParticipantTile({
@@ -20,7 +22,9 @@ export default function ParticipantTile({
   esAnfitrionActual,
   onTogglePin,
   onMutePeer,
+  onUnmutePeer,
   onDisableVideoPeer,
+  onEnableVideoPeer,
 }: ParticipantTileProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [videoTrackRevision, setVideoTrackRevision] = useState(0);
@@ -141,12 +145,14 @@ export default function ParticipantTile({
             esAnfitrionActual={esAnfitrionActual}
             onTogglePin={onTogglePin}
             onMutePeer={onMutePeer}
+            onUnmutePeer={onUnmutePeer}
             onDisableVideoPeer={onDisableVideoPeer}
+            onEnableVideoPeer={onEnableVideoPeer}
           />
         </div>
       )}
 
-      <div className="absolute bottom-2.5 left-2.5 z-10 flex max-w-[calc(100%-3rem)] items-center gap-1.5 rounded-full bg-slate-900/80 px-2.5 py-1 text-xs font-medium text-white">
+      <div className="absolute bottom-2.5 left-2.5 z-10 flex max-w-[calc(100%-3rem)] flex-wrap items-center gap-1.5 rounded-xl bg-slate-900/80 px-2.5 py-1 text-xs font-medium text-white">
         <span className="truncate">{etiquetaNombre}</span>
         {participante.esAnfitrion && (
           <span className="shrink-0 rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
@@ -158,6 +164,11 @@ export default function ParticipantTile({
             aria-label="Micrófono silenciado"
             className="h-3.5 w-3.5 shrink-0 text-red-300"
           />
+        )}
+        {participante.silenciadoPorAnfitrion && (
+          <span className="text-[10px] text-slate-200">
+            Silenciado por el anfitrión
+          </span>
         )}
         {!mostrarVideo && (
           <VideoOff
