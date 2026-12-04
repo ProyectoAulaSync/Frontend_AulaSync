@@ -15,6 +15,7 @@ export type MensajeApi = {
   autorNombre: string;
   texto: string;
   createdAt: string;
+  tipo?: "user" | "system";
 };
 
 /** Contrato: GET /api/rooms/:roomId/messages?limit=20&before=abc123 */
