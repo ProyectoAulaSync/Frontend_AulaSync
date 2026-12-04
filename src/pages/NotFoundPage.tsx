@@ -11,7 +11,7 @@ export default function NotFoundPage() {
       </div>
       <p className="mt-6 inline-flex w-fit items-center gap-2 rounded-full bg-surface-alt px-3 py-1 text-sm text-text-muted">
         <span aria-hidden="true" className="h-2 w-2 rounded-full bg-error" />
-        Error 404 · Recurso no disponible
+        Página no encontrada
       </p>
       <h1 className="mt-4">No encontramos esta página</h1>
       <p className="mt-2 max-w-prose text-text-muted">Revisa la dirección o vuelve al inicio.</p>

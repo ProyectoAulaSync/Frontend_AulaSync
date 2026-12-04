@@ -1,4 +1,4 @@
-import { CircleCheck, Info, X } from "lucide-react";
+import { CircleAlert, CircleCheck, Info, X } from "lucide-react";
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { ToastContext, type TipoAviso, type ToastContextValor } from "./toast-context";
 
@@ -37,13 +37,16 @@ export default function ToastProvider({ children }: { children: ReactNode }) {
         className="pointer-events-none fixed bottom-4 right-4 left-4 z-50 flex flex-col items-end gap-2 sm:left-auto sm:max-w-sm"
       >
         {avisos.map(({ id, texto, tipo }) => {
-          const Icono = tipo === "exito" ? CircleCheck : Info;
+          const Icono = tipo === "exito" ? CircleCheck : tipo === "error" ? CircleAlert : Info;
           return (
             <div
               key={id}
               className="pointer-events-auto flex w-full items-center gap-3 rounded-lg bg-ink py-2 pr-2 pl-4 text-room-text shadow-lg"
             >
-              <Icono aria-hidden="true" className="h-5 w-5 shrink-0 text-room-success" />
+              <Icono
+                aria-hidden="true"
+                className={`h-5 w-5 shrink-0 ${tipo === "error" ? "text-error" : "text-room-success"}`}
+              />
               <p className="flex-1">{texto}</p>
               <button
                 type="button"
