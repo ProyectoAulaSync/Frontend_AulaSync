@@ -7,23 +7,36 @@ const API_URL: string = import.meta.env.VITE_API_URL ?? "";
 // Los campos concretos dependen del documento en Firestore, por eso el tipo es abierto.
 export type MensajeBase = { id: string } & Record<string, unknown>;
 
-/** Respuesta del backend al obtener el historial de mensajes. */
-type HistorialBackend = {
+/** Mensaje devuelto por GET /api/rooms/:roomId/messages y el evento chat:message. */
+export type MensajeApi = {
   id: string;
+  roomId: string;
+  autorId: string;
   autorNombre: string;
-  creadoEn: string;
   texto: string;
+  createdAt: string;
 };
 
 /** Contrato: GET /api/rooms/:roomId/messages?limit=20&before=abc123 */
 export async function obtenerHistorialMensajes(
   roomId: string,
   signal?: AbortSignal
-): Promise<HistorialBackend[]> {
-  return peticion<HistorialBackend[]>(
+): Promise<MensajeApi[]> {
+  return peticion<MensajeApi[]>(
     `/api/rooms/${roomId}/messages?limit=50`,
     { signal, conSesion: true }
   );
+}
+
+/** Contrato: GET /api/webrtc/ice-servers -> { iceServers: RTCIceServer[] } o RTCIceServer[] */
+export async function obtenerServidoresIce(signal?: AbortSignal): Promise<RTCIceServer[]> {
+  const respuesta = await peticion<{ iceServers?: RTCIceServer[] } | RTCIceServer[]>(
+    "/api/webrtc/ice-servers",
+    { signal, conSesion: true },
+  );
+  if (Array.isArray(respuesta)) return respuesta;
+  if (respuesta && Array.isArray(respuesta.iceServers)) return respuesta.iceServers;
+  return [];
 }
 
 /** Cuerpo de error que devuelve el backend: { error: { code, message, field?, fields? } } */

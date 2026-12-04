@@ -1,9 +1,11 @@
 import { BookOpen, LogOut, UserRound, Users, Video } from "lucide-react";
-import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import Avatar from "./Avatar";
 import { useAuth } from "../hooks/useAuth";
+import { useCall } from "../hooks/useCall";
 import { useToast } from "../hooks/useToast";
 import { cerrarSesion } from "../services/auth";
+import { desconectar } from "../services/realtime";
 import Boton from "./Boton";
 
 const enlaceMovil = ({ isActive }: { isActive: boolean }) =>
@@ -18,12 +20,19 @@ const enlaceLateral = ({ isActive }: { isActive: boolean }) =>
 
 export default function Layout() {
   const { estado, perfil } = useAuth();
+  const { inCall, isJoining, leaveCall } = useCall();
   const navegar = useNavigate();
+  const location = useLocation();
   const { mostrarAviso } = useToast();
+  const esVistaSala = location.pathname.startsWith("/salas/") && location.pathname !== "/salas/nueva";
   const conSesion = estado === "con-sesion" && perfil !== null;
   const perfilCompleto = conSesion && perfil.profileComplete;
 
   function salir() {
+    if (inCall || isJoining) {
+      leaveCall();
+      desconectar();
+    }
     // Cerrar sesión lleva al inicio. Se navega primero para que la ruta protegida no mande a «Iniciar sesión».
     navegar("/");
     void cerrarSesion();
@@ -41,18 +50,20 @@ export default function Layout() {
 
   if (perfilCompleto && perfil) {
     return (
-      <div className="min-h-screen bg-surface">
+      <div className={`${esVistaSala ? "h-screen overflow-hidden" : "min-h-screen"} bg-surface`}>
         {enlaceSaltar}
 
-        <header className="flex min-h-14 items-center justify-between border-b border-border-decor bg-white px-4 py-2 md:hidden">
-          <Link to="/panel" className="flex min-h-11 items-center gap-2 font-heading text-lg font-semibold text-ink no-underline">
-            <BookOpen aria-hidden="true" className="h-6 w-6 text-primary" />
-            AulaSync
-          </Link>
-          <Boton variante="neutral" onClick={salir} icono={<LogOut aria-hidden="true" className="h-4 w-4" />}>
-            Cerrar sesión
-          </Boton>
-        </header>
+        {!esVistaSala && (
+          <header className="flex min-h-14 items-center justify-between border-b border-border-decor bg-white px-4 py-2 md:hidden">
+            <Link to="/panel" className="flex min-h-11 items-center gap-2 font-heading text-lg font-semibold text-ink no-underline">
+              <BookOpen aria-hidden="true" className="h-6 w-6 text-primary" />
+              AulaSync
+            </Link>
+            <Boton variante="neutral" onClick={salir} icono={<LogOut aria-hidden="true" className="h-4 w-4" />}>
+              Cerrar sesión
+            </Boton>
+          </header>
+        )}
 
         <aside className="fixed inset-y-0 left-0 z-30 hidden w-80 flex-col border-r border-border-decor bg-white px-5 py-6 md:flex">
           <Link to="/panel" className="flex min-h-12 items-center gap-3 font-heading text-xl font-bold text-ink no-underline">
@@ -92,23 +103,29 @@ export default function Layout() {
           </div>
         </aside>
 
-        <main id="contenido" tabIndex={-1} className="min-h-screen pb-24 md:ml-80 md:pb-0">
+        <main
+          id="contenido"
+          tabIndex={-1}
+          className={esVistaSala ? "h-screen overflow-hidden md:ml-80" : "min-h-screen pb-24 md:ml-80 md:pb-0"}
+        >
           <Outlet />
         </main>
 
-        <nav
-          aria-label="Navegación móvil"
-          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-2 border-t border-border-decor bg-white pb-[env(safe-area-inset-bottom)] shadow-lg md:hidden"
-        >
-          <NavLink to="/panel" className={enlaceMovil}>
-            <Users aria-hidden="true" className="h-5 w-5" />
-            Salas
-          </NavLink>
-          <NavLink to="/perfil" className={enlaceMovil}>
-            <UserRound aria-hidden="true" className="h-5 w-5" />
-            Perfil
-          </NavLink>
-        </nav>
+        {!esVistaSala && (
+          <nav
+            aria-label="Navegación móvil"
+            className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-2 border-t border-border-decor bg-white pb-[env(safe-area-inset-bottom)] shadow-lg md:hidden"
+          >
+            <NavLink to="/panel" className={enlaceMovil}>
+              <Users aria-hidden="true" className="h-5 w-5" />
+              Salas
+            </NavLink>
+            <NavLink to="/perfil" className={enlaceMovil}>
+              <UserRound aria-hidden="true" className="h-5 w-5" />
+              Perfil
+            </NavLink>
+          </nav>
+        )}
       </div>
     );
   }

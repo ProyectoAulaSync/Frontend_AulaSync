@@ -4,40 +4,39 @@ import { firebaseAuth } from "./firebase";
 let socket: Socket | null = null;
 let avisoUrlFaltanteMostrado = false;
 
-export function conectar(): void {
+export function conectar(roomId?: string): Socket | null {
   const url = import.meta.env.VITE_REALTIME_URL?.trim();
   if (!url) {
     if (import.meta.env.DEV && !avisoUrlFaltanteMostrado) {
       console.warn("[Tiempo real] VITE_REALTIME_URL no está definida; el cliente no se conectará.");
       avisoUrlFaltanteMostrado = true;
     }
-    return;
+    return null;
   }
 
   if (socket) {
     if (!socket.connected && !socket.active) socket.connect();
-    return;
+    return socket;
   }
 
   socket = io(url, {
-    auth: (callback) => {
-      const usuario = firebaseAuth.currentUser;
-      if (!usuario) {
-        callback({ token: "" });
-        return;
+    auth: async (callback) => {
+      try {
+        const token = await firebaseAuth.currentUser?.getIdToken();
+        callback({ token: token ?? "", ...(roomId ? { roomId } : {}) });
+      } catch (error) {
+        console.error("[Tiempo real] No se pudo obtener el token de sesión.", error);
+        callback({ token: "", ...(roomId ? { roomId } : {}) });
       }
-
-      void usuario.getIdToken().then(
-        (token) => callback({ token }),
-        () => callback({ token: "" }),
-      );
     },
     reconnectionAttempts: 3,
     reconnectionDelay: 1000,
     reconnectionDelayMax: 5000,
   });
+  return socket;
 }
 
 export function desconectar(): void {
   socket?.disconnect();
+  socket = null;
 }

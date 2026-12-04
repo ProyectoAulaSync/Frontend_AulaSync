@@ -1,5 +1,6 @@
 import { BrowserRouter, Route, Routes, useLocation, type Location } from "react-router-dom";
 import AuthProvider from "./context/AuthProvider";
+import CallProvider from "./context/CallProvider";
 import ToastProvider from "./context/ToastProvider";
 import ErrorBoundary from "./components/ErrorBoundary";
 import Layout from "./components/Layout";
@@ -72,7 +73,9 @@ export default function App() {
       <BrowserRouter>
         <ToastProvider>
         <AuthProvider>
-          <Rutas />
+          <CallProvider>
+            <Rutas />
+          </CallProvider>
         </AuthProvider>
         </ToastProvider>
       </BrowserRouter>

@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronRight, Hash, Loader2 } from "lucide-react";
+import { Check, ChevronRight, Hash, Loader2 } from "lucide-react";
 import Boton from "../components/Boton";
 import Campo from "../components/Campo";
 import { usePageTitle } from "../hooks/usePageTitle";
-import { obtenerSala } from "../services/salas";
+import { obtenerSala, unirASala } from "../services/salas";
 
 type EstadoVerificacion = "inicial" | "cargando" | "exito" | "error";
 
@@ -31,6 +31,7 @@ export default function UnirseASalaPage() {
     setSalaEncontrada(null);
 
     try {
+      await unirASala(id);
       const sala = await obtenerSala(id);
 
       if (!sala) {
@@ -41,8 +42,10 @@ export default function UnirseASalaPage() {
 
       setSalaEncontrada({ id: sala.id, nombre: sala.nombre });
       setEstado("exito");
-    } catch {
-      setErrorTexto("No encontramos una sala con ese ID. Revisa que esté completo.");
+    } catch (error) {
+      setErrorTexto(
+        error instanceof Error ? error.message : "No se pudo verificar ni unir a la sala.",
+      );
       setEstado("error");
     }
   }
@@ -97,7 +100,7 @@ export default function UnirseASalaPage() {
               {exito && (
                 <div className="rounded-lg border border-success bg-success-bg p-4">
                   <div className="flex items-start gap-3">
-                    <span className="text-success mt-0.5 shrink-0">✓</span>
+                    <Check className="h-4 w-4 text-success mt-0.5 shrink-0" aria-hidden="true" />
                     <div>
                       <p className="font-bold text-success-text">ID verificado correctamente</p>
                       <p className="text-xs text-success-text mt-1">
