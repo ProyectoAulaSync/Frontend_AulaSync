@@ -4,6 +4,7 @@ import { Check, ChevronRight, Hash, Loader2 } from "lucide-react";
 import Boton from "../components/Boton";
 import Campo from "../components/Campo";
 import { usePageTitle } from "../hooks/usePageTitle";
+import { mensajeDeErrorSala } from "../lib/erroresSala";
 import { obtenerSala, unirASala } from "../services/salas";
 
 type EstadoVerificacion = "inicial" | "cargando" | "exito" | "error";
@@ -20,7 +21,7 @@ export default function UnirseASalaPage() {
     const id = idSala.trim();
 
     if (!id) {
-      setErrorTexto("Escribe el ID de la sala.");
+      setErrorTexto("Ingresa el código de la sala.");
       setEstado("error");
       setSalaEncontrada(null);
       return;
@@ -43,9 +44,7 @@ export default function UnirseASalaPage() {
       setSalaEncontrada({ id: sala.id, nombre: sala.nombre });
       setEstado("exito");
     } catch (error) {
-      setErrorTexto(
-        error instanceof Error ? error.message : "No se pudo verificar ni unir a la sala.",
-      );
+      setErrorTexto(mensajeDeErrorSala(error));
       setEstado("error");
     }
   }
@@ -70,25 +69,23 @@ export default function UnirseASalaPage() {
             </div>
             <h1 className="text-2xl font-heading font-bold text-ink mb-2">Unirme a una sala</h1>
             <p className="text-text-muted">
-              Ingresa el ID que compartió contigo el anfitrión.
+              Ingresa el código que te compartió el anfitrión.
             </p>
           </div>
 
           <div className="space-y-6">
             <div>
-              <p className="mb-2 font-semibold text-ink">Escribe el ID de la sala</p>
-              <p className="text-xs text-text-muted">
-                El ID combina letras y números. Puedes probar con AS-4821.
-              </p>
+              <p className="mb-2 font-semibold text-ink">Escribe el código de la sala</p>
+              <p className="text-xs text-text-muted">Ingresa el código que te compartió el anfitrión.</p>
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium text-ink">ID de la sala</label>
+              <label className="mb-2 block text-sm font-medium text-ink">Código de la sala</label>
               <Campo
                 id="id-sala"
-                etiqueta="ID de la sala"
+                etiqueta="Código de la sala"
                 etiquetaOculta
-                placeholder="AS-4821"
+                placeholder="Código de la sala"
                 value={idSala}
                 onChange={(e) => setIDSala(e.target.value)}
                 error={errorActivo ? errorTexto : undefined}

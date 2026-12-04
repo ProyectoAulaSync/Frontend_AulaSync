@@ -5,7 +5,8 @@ import {
   AlertCircle,
   ChevronDown,
   LogOut,
-  MicOff,
+  MessageSquare,
+  MessageSquareOff,
   PhoneOff,
   RotateCw,
   Send,
@@ -13,13 +14,12 @@ import {
   Users,
   UserX,
   Video,
-  Volume2,
-  VolumeX,
   X,
 } from "lucide-react";
 import Boton from "../components/Boton";
 import Campo from "../components/Campo";
 import Cargando from "../components/Cargando";
+import ModalBase from "../components/ModalBase";
 import ModalConfirmacion from "../components/ModalConfirmacion";
 import MenuOpciones from "../components/MenuOpciones";
 import MensajeChat from "../components/MensajeChat";
@@ -42,9 +42,11 @@ import {
   formatearSeparadorFecha,
   parsearFechaMensaje,
 } from "../lib/fechasChat";
+import { mensajeDeErrorSala, tipoErrorSala } from "../lib/erroresSala";
 import { esAnfitrion } from "../lib/salas";
 import { eliminarSalaExterna } from "../lib/salasExternas";
 import { obtenerMateria } from "../lib/materias";
+import { validarNombreDeSala } from "../lib/validaciones";
 import { ApiError, obtenerHistorialMensajes, type MensajeApi } from "../services/api";
 import { desconectar, conectar } from "../services/realtime";
 import {
@@ -82,7 +84,7 @@ type EstadoSala =
   | { tipo: "cargando" }
   | { tipo: "error"; id: string; noEncontrada: boolean }
   | { tipo: "lista"; id: string; sala: Sala };
-type ErrorRealtime = { code?: string; message?: string; roomId?: string };
+type ErrorRealtime = { code?: string; roomId?: string };
 type DatosSalaUnida = { roomId: string; participants: ParticipanteOnline[]; silenciados?: string[] };
 
 function mapearMensaje(mensaje: MensajeApi): MensajeChatData {
@@ -147,6 +149,12 @@ export default function SalaPage() {
   const [mostrarParticipantes, setMostrarParticipantes] = useState(false);
   const [mostrarAjustes, setMostrarAjustes] = useState(false);
   const [mostrarConfirmacionSalida, setMostrarConfirmacionSalida] = useState(false);
+  const [mostrarEdicionSala, setMostrarEdicionSala] = useState(false);
+  const [nombreSalaEditada, setNombreSalaEditada] = useState("");
+  const [intentoGuardarNombreSala, setIntentoGuardarNombreSala] = useState(false);
+  const [guardandoNombreSala, setGuardandoNombreSala] = useState(false);
+  const [mostrarConfirmacionEliminar, setMostrarConfirmacionEliminar] = useState(false);
+  const [eliminandoSala, setEliminandoSala] = useState(false);
   const [miembroPorExpulsar, setMiembroPorExpulsar] = useState<MiembroSalaConEstado | null>(null);
   const [expulsandoMiembro, setExpulsandoMiembro] = useState(false);
   const [errorExpulsion, setErrorExpulsion] = useState<string | null>(null);
@@ -202,11 +210,11 @@ export default function SalaPage() {
     syncRoomMeta,
   ]);
 
-  const manejarAccesoDenegado = useCallback((roomId: string, mensaje: string) => {
+  const manejarAccesoDenegado = useCallback((roomId: string) => {
     cleanupCallRef.current(false);
     eliminarSalaExterna(roomId);
     desconectar();
-    mostrarAviso(mensaje, "info");
+    mostrarAviso("Ya no tienes acceso a esta sala. Vuelve al panel para continuar.", "error");
     navigate("/panel");
   }, [mostrarAviso, navigate]);
 
@@ -262,23 +270,23 @@ export default function SalaPage() {
         } catch (error) {
           if (controlador.signal.aborted) return;
           if (error instanceof ApiError && error.status === 403) {
-            manejarAccesoDenegado(roomId, error.message);
+            manejarAccesoDenegado(roomId);
             return;
           }
-          mostrarAviso(error instanceof Error ? error.message : "No se pudieron cargar los participantes.", "info");
+          mostrarAviso(mensajeDeErrorSala(error), "error");
         } finally {
           if (!controlador.signal.aborted) setCargandoMiembros(false);
         }
       } catch (error) {
         if (controlador.signal.aborted) return;
         if (error instanceof ApiError && error.status === 403) {
-          manejarAccesoDenegado(roomId, error.message);
+          manejarAccesoDenegado(roomId);
           return;
         }
         setEstadoSala({
           tipo: "error",
           id: roomId,
-          noEncontrada: error instanceof ApiError ? error.status === 404 : error instanceof Error && error.message === "Not found",
+          noEncontrada: tipoErrorSala(error) === "no-encontrada",
         });
       }
     }
@@ -332,10 +340,10 @@ export default function SalaPage() {
       } catch (error) {
         if (controlador.signal.aborted) return;
         if (error instanceof ApiError && error.status === 403) {
-          manejarAccesoDenegado(roomId, error.message);
+          manejarAccesoDenegado(roomId);
           return;
         }
-        mostrarAviso(error instanceof Error ? error.message : "No se pudieron actualizar los participantes.", "info");
+        mostrarAviso(mensajeDeErrorSala(error), "error");
       }
     };
 
@@ -394,46 +402,42 @@ export default function SalaPage() {
       if (datos.roomId !== roomId) return;
       aplicarEstadoSilencio(datos.targetUid, datos.muted);
     };
-    const onSalaKickeada = (datos: { roomId: string; message: string }) => {
+    const onSalaKickeada = (datos: { roomId: string }) => {
       if (datos.roomId !== roomId) return;
-      manejarAccesoDenegado(
-        roomId,
-        datos.message || "Has sido expulsado de la sala por el anfitrión.",
-      );
+      manejarAccesoDenegado(roomId);
     };
     const onMensaje = (mensaje: MensajeApi) => {
       if (mensaje.roomId !== roomId) return;
       incorporarMensaje(mensaje);
     };
-    const onSalaEliminada = (datos: { roomId: string; message: string }) => {
+    const onSalaEliminada = (datos: { roomId: string }) => {
       if (datos.roomId !== roomId) return;
       cleanupCallRef.current(false);
       eliminarSalaExterna(roomId);
       desconectar();
-      mostrarAviso(datos.message || "La sala fue eliminada por el anfitrión.", "info");
+      mostrarAviso("La sala fue cerrada por el anfitrión.", "info");
       navigate("/panel");
     };
     const onErrorSala = (error: ErrorRealtime) => {
       if (error.roomId && error.roomId !== roomId) return;
-      const mensaje = error.message || "No se pudo completar la operación en la sala.";
       if (error.code === "FORBIDDEN") {
-        manejarAccesoDenegado(roomId, mensaje);
+        manejarAccesoDenegado(roomId);
         return;
       }
+      const mensaje = mensajeDeErrorSala(error);
       setErrorRealtimeSala({ roomId, mensaje });
-      mostrarAviso(mensaje, "info");
+      mostrarAviso(mensaje, "error");
     };
     const onErrorChat = (error: ErrorRealtime) => {
       if (error.roomId && error.roomId !== roomId) return;
-      const mensaje = error.message || "No se pudo enviar el mensaje.";
       if (error.code === "USER_MUTED" && uidPerfil) {
         aplicarEstadoSilencio(uidPerfil, true);
       }
       if (error.code === "NOT_IN_ROOM") {
-        manejarAccesoDenegado(roomId, mensaje);
+        manejarAccesoDenegado(roomId);
         return;
       }
-      mostrarAviso(mensaje, "info");
+      mostrarAviso(mensajeDeErrorSala(error), "error");
     };
     const onConnect = () => {
       setSalaConectadaId(roomId);
@@ -445,10 +449,10 @@ export default function SalaPage() {
       setSalaConectadaId((actual) => actual === roomId ? null : actual);
     };
     const onConnectError = (error: Error) => {
-      const mensaje = error.message || "No se pudo conectar con la sala.";
+      const mensaje = mensajeDeErrorSala(error);
       setSalaConectadaId((actual) => actual === roomId ? null : actual);
       setErrorRealtimeSala({ roomId, mensaje });
-      mostrarAviso(mensaje, "info");
+      mostrarAviso(mensaje, "error");
     };
 
     if (socket) {
@@ -466,8 +470,8 @@ export default function SalaPage() {
       socket.on("connect_error", onConnectError);
       if (socket.connected) onConnect();
     } else {
-      const mensaje = "No está disponible la conexión en tiempo real de esta sala.";
-      mostrarAviso(mensaje, "info");
+      const mensaje = "No pudimos conectarte con la sala. Inténtalo de nuevo.";
+      mostrarAviso(mensaje, "error");
     }
 
     void obtenerHistorialMensajes(roomId, controlador.signal)
@@ -492,10 +496,10 @@ export default function SalaPage() {
       .catch((error: unknown) => {
         if (controlador.signal.aborted) return;
         if (error instanceof ApiError && error.status === 403) {
-          manejarAccesoDenegado(roomId, error.message);
+          manejarAccesoDenegado(roomId);
           return;
         }
-        const mensaje = error instanceof Error ? error.message : "No se pudo cargar el historial.";
+        const mensaje = mensajeDeErrorSala(error);
         setChat((anterior) => {
           const estadoAnterior = anterior.roomId === roomId
             ? anterior
@@ -559,7 +563,6 @@ export default function SalaPage() {
     : { tipo: "cargando", roomId: idSalaCargada ?? "" };
   const mensajes = chatActual.tipo === "activo" || chatActual.tipo === "error" ? chatActual.mensajes : [];
   const participantesUnicos = [...new Map(participantesEnLinea.map((participante) => [participante.uid, participante])).values()];
-  const nombresEnLinea = participantesUnicos.map((participante) => participante.nombre || participante.username).filter(Boolean);
 
   function handleSend() {
     const clean = textoMensaje.trim();
@@ -594,7 +597,7 @@ export default function SalaPage() {
   async function cambiarSilencio(miembro: MiembroSalaConEstado) {
     const socket = socketRef.current;
     if (!id || !socket?.connected) {
-      mostrarAviso("No hay conexión con la sala para cambiar el silencio.", "info");
+      mostrarAviso("No pudimos cambiar el permiso de escritura. Inténtalo de nuevo.", "error");
       return;
     }
     const estaSilenciado = participantesSilenciados.has(miembro.uid);
@@ -603,17 +606,13 @@ export default function SalaPage() {
       aplicarEstadoSilencio(miembro.uid, !estaSilenciado);
       try {
         await toggleSilenciarMiembro(id, miembro.uid, !estaSilenciado);
-      } catch (error) {
-        const detalle = error instanceof Error ? ` ${error.message}` : "";
-        mostrarAviso(`El silencio se actualizó en tiempo real, pero no se pudo confirmar con la API.${detalle}`, "info");
+      } catch {
+        mostrarAviso("El cambio se aplicó a quienes están conectados, pero no pudimos guardarlo. Inténtalo de nuevo.", "error");
         return;
       }
       mostrarAviso(estaSilenciado ? "Se habilitó la escritura del participante." : "Se silenció al participante.");
     } catch (error) {
-      mostrarAviso(
-        error instanceof Error ? error.message : "No se pudo cambiar el estado del participante.",
-        "info",
-      );
+      mostrarAviso(mensajeDeErrorSala(error), "error");
     }
   }
 
@@ -622,7 +621,9 @@ export default function SalaPage() {
     const socket = socketRef.current;
     if (!id || !miembro) return;
     if (!socket?.connected) {
-      setErrorExpulsion("No hay conexión con la sala para expulsar a este participante.");
+      const mensaje = "No pudimos sacar al participante de la sala. Inténtalo de nuevo.";
+      setErrorExpulsion(mensaje);
+      mostrarAviso(mensaje, "error");
       return;
     }
     setExpulsandoMiembro(true);
@@ -638,47 +639,57 @@ export default function SalaPage() {
       setMiembroPorExpulsar(null);
       try {
         await sacarMiembro(id, miembro.uid);
-      } catch (error) {
-        const detalle = error instanceof Error ? ` ${error.message}` : "";
-        mostrarAviso(
-          `El participante fue expulsado en tiempo real, pero no se pudo confirmar la operación con la API.${detalle}`,
-          "info",
-        );
+      } catch {
+        mostrarAviso("El participante fue sacado de la sala, pero no pudimos guardar el cambio. Inténtalo de nuevo.", "error");
         return;
       }
       mostrarAviso(`${miembro.nombre || miembro.username} fue sacado de la sala.`);
     } catch (error) {
-      setErrorExpulsion(error instanceof Error ? error.message : "No se pudo sacar al participante.");
+      const mensaje = mensajeDeErrorSala(error);
+      setErrorExpulsion(mensaje);
+      mostrarAviso(mensaje, "error");
     } finally {
       setExpulsandoMiembro(false);
     }
   }
 
-  async function editarSala() {
-    if (!id || !sala) return;
-    const nuevoNombre = window.prompt("Nuevo nombre de la sala", sala.nombre);
-    if (nuevoNombre === null) return;
-    if (!nuevoNombre.trim()) {
-      mostrarAviso("El nombre de la sala no puede estar vacío.", "info");
+  function abrirEdicionSala() {
+    if (!sala) return;
+    setNombreSalaEditada(sala.nombre);
+    setIntentoGuardarNombreSala(false);
+    setMostrarEdicionSala(true);
+  }
+
+  async function guardarCambiosSala(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    setIntentoGuardarNombreSala(true);
+    if (!id || !sala || validarNombreDeSala(nombreSalaEditada)) {
       return;
     }
+    setGuardandoNombreSala(true);
     try {
-      const salaActualizada = await actualizarSala(id, nuevoNombre.trim());
+      const salaActualizada = await actualizarSala(id, nombreSalaEditada.trim());
       setEstadoSala({ tipo: "lista", id, sala: salaActualizada });
+      setMostrarEdicionSala(false);
       mostrarAviso("Se actualizó el nombre de la sala.");
     } catch (error) {
-      mostrarAviso(error instanceof Error ? error.message : "No se pudo actualizar la sala.", "info");
+      mostrarAviso(mensajeDeErrorSala(error), "error");
+    } finally {
+      setGuardandoNombreSala(false);
     }
   }
 
   async function borrarSala() {
-    if (!id || !window.confirm("¿Quieres eliminar esta sala para todos sus participantes?")) return;
+    if (!id) return;
+    setEliminandoSala(true);
     try {
       await eliminarSala(id);
       mostrarAviso("Se eliminó la sala.");
       navigate("/panel");
     } catch (error) {
-      mostrarAviso(error instanceof Error ? error.message : "No se pudo eliminar la sala.", "info");
+      mostrarAviso(mensajeDeErrorSala(error), "error");
+    } finally {
+      setEliminandoSala(false);
     }
   }
 
@@ -774,10 +785,7 @@ export default function SalaPage() {
             </p>
             <div className="mt-2 flex items-center gap-2 text-sm text-text-muted" aria-live="polite">
               <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
-              <span>
-                {participantesUnicos.length} en línea
-                {nombresEnLinea.length > 0 ? `: ${nombresEnLinea.join(", ")}` : ""}
-              </span>
+              <span>{participantesUnicos.length} en línea</span>
             </div>
           </div>
 
@@ -870,7 +878,19 @@ export default function SalaPage() {
                                   Anfitrión
                                 </span>
                               )}
-                              {estaSilenciado && <MicOff aria-label="Silenciado" className="h-3.5 w-3.5 text-primary" />}
+                              {estaSilenciado && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-600">
+                                  <MessageSquareOff aria-hidden="true" className="h-3.5 w-3.5" />
+                                  No puede escribir
+                                </span>
+                              )}
+                              {estaEnLlamadaDeEstaSala
+                                && (miembro.uid === uidPerfil || llamada.remotePeers.some((peer) => peer.uid === miembro.uid))
+                                && (
+                                  <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-600">
+                                    En llamada
+                                  </span>
+                                )}
                             </div>
                           </div>
                           {puedeGestionar && (
@@ -887,8 +907,8 @@ export default function SalaPage() {
                                 {
                                   texto: estaSilenciado ? "Habilitar escritura" : "Silenciar participante",
                                   icono: estaSilenciado
-                                    ? <Volume2 className="h-4 w-4" />
-                                    : <VolumeX className="h-4 w-4" />,
+                                    ? <MessageSquare className="h-4 w-4" />
+                                    : <MessageSquareOff className="h-4 w-4" />,
                                   onClick: () => void cambiarSilencio(miembro),
                                 },
                               ]}
@@ -913,7 +933,7 @@ export default function SalaPage() {
                   className="w-full rounded-lg px-3 py-2 text-left text-sm text-ink hover:bg-surface-alt"
                   onClick={() => {
                     setMostrarAjustes(false);
-                    void editarSala();
+                    abrirEdicionSala();
                   }}
                 >
                   Editar sala
@@ -923,7 +943,7 @@ export default function SalaPage() {
                   className="w-full rounded-lg px-3 py-2 text-left text-sm text-ink hover:bg-surface-alt"
                   onClick={() => {
                     setMostrarAjustes(false);
-                    void borrarSala();
+                    setMostrarConfirmacionEliminar(true);
                   }}
                 >
                   Eliminar sala
@@ -971,6 +991,12 @@ export default function SalaPage() {
               esAnfitrionActual={esLaPersonaAnfitriona}
               audioEnabled={llamada.audioEnabled}
               videoEnabled={llamada.videoEnabled}
+              audioDevices={llamada.audioDevices}
+              videoDevices={llamada.videoDevices}
+              selectedAudioDeviceId={llamada.selectedAudioDeviceId}
+              selectedVideoDeviceId={llamada.selectedVideoDeviceId}
+              selectAudioDevice={llamada.selectAudioDevice}
+              selectVideoDevice={llamada.selectVideoDevice}
               onToggleAudio={() => void llamada.toggleAudio()}
               onToggleVideo={() => void llamada.toggleVideo()}
               onEnterPip={() => llamada.setIsPip(true)}
@@ -981,7 +1007,9 @@ export default function SalaPage() {
               onOpenAllParticipants={() => setMostrarTodosEnLlamada(true)}
               onTogglePin={llamada.togglePin}
               onMutePeer={llamada.mutePeer}
+              onUnmutePeer={llamada.unmutePeer}
               onDisableVideoPeer={llamada.disablePeerVideo}
+              onEnableVideoPeer={llamada.enablePeerVideo}
             />
           )}
 
@@ -1108,7 +1136,7 @@ export default function SalaPage() {
             <div className="shrink-0 border-t border-border-decor p-4 sm:p-5">
               {estaUsuarioActualSilenciado && (
                 <p role="status" aria-live="polite" className="mb-3 flex items-center gap-2 rounded-lg bg-primary-tint px-3 py-2 text-sm text-primary">
-                  <MicOff aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  <MessageSquareOff aria-hidden="true" className="h-4 w-4 shrink-0" />
                   Has sido silenciado, no puedes enviar mensajes.
                 </p>
               )}
@@ -1178,6 +1206,53 @@ export default function SalaPage() {
         onConfirmar={salirDeSala}
       />
 
+      <ModalBase
+        abierto={mostrarEdicionSala}
+        titulo="Editar nombre de la sala"
+        descripcion="Elige el nombre que verán los participantes."
+        confirmando={guardandoNombreSala}
+        selectorFocoInicial="[data-editar-sala-nombre]"
+        onCerrar={() => setMostrarEdicionSala(false)}
+      >
+        <form onSubmit={guardarCambiosSala} noValidate>
+          <div className="mt-5">
+            <Campo
+              id="nombre-sala-edicion"
+              data-editar-sala-nombre
+              etiqueta="Nombre de la sala"
+              obligatorio
+              autoComplete="off"
+              value={nombreSalaEditada}
+              onChange={(evento) => setNombreSalaEditada(evento.target.value)}
+              error={intentoGuardarNombreSala ? validarNombreDeSala(nombreSalaEditada) : undefined}
+            />
+          </div>
+          <div className="mt-6 flex flex-col-reverse justify-end gap-3 sm:flex-row">
+            <Boton
+              variante="neutral"
+              onClick={() => setMostrarEdicionSala(false)}
+              disabled={guardandoNombreSala}
+            >
+              Cancelar
+            </Boton>
+            <Boton type="submit" cargando={guardandoNombreSala} textoCargando="Guardando...">
+              Guardar cambios
+            </Boton>
+          </div>
+        </form>
+      </ModalBase>
+
+      <ModalConfirmacion
+        abierto={mostrarConfirmacionEliminar}
+        titulo="Eliminar sala"
+        descripcion="La sala se cerrará para todos los participantes conectados. Esta acción no se puede deshacer."
+        textoConfirmar="Eliminar sala"
+        textoConfirmando="Eliminando..."
+        confirmando={eliminandoSala}
+        onCerrar={() => setMostrarConfirmacionEliminar(false)}
+        onConfirmar={() => void borrarSala()}
+      />
+
       <PreJoinCallModal
         abierto={mostrarPreJoinModal}
         cargando={estaUniendoseAEstaSala}
@@ -1206,7 +1281,9 @@ export default function SalaPage() {
         onCerrar={() => setMostrarTodosEnLlamada(false)}
         onTogglePin={llamada.togglePin}
         onMutePeer={llamada.mutePeer}
+        onUnmutePeer={llamada.unmutePeer}
         onDisableVideoPeer={llamada.disablePeerVideo}
+        onEnableVideoPeer={llamada.enablePeerVideo}
       />
     </div>
   );
