@@ -32,6 +32,14 @@ type CallJoinAck = {
   message?: string;
 };
 
+export type JoinCallOptions = {
+  audio: boolean;
+  video: boolean;
+  roomId?: string;
+  socket?: Socket;
+  isRoomJoined?: boolean;
+};
+
 type UseWebRTCCallParams = {
   roomId: string | null;
   socket: Socket | null;
@@ -70,6 +78,7 @@ export function useWebRTCCall({
   const audioEnabledRef = useRef(false);
   const videoEnabledRef = useRef(false);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const localVideoTrackRef = useRef<MediaStreamTrack | null>(null);
   const iceServersRef = useRef<RTCIceServer[]>(FALLBACK_ICE_SERVERS);
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const remoteStreamsRef = useRef<Map<string, MediaStream>>(new Map());
@@ -154,6 +163,10 @@ export function useWebRTCCall({
       videoEnabledRef.current = false;
 
       stopMediaStream(localStreamRef.current);
+      if (localVideoTrackRef.current) {
+        localVideoTrackRef.current.stop();
+        localVideoTrackRef.current = null;
+      }
       localStreamRef.current = null;
 
       closeAllPeerConnections();
@@ -206,7 +219,7 @@ export function useWebRTCCall({
           pc.addTrack(track, stream);
         }
       } else {
-        pc.addTransceiver("audio", { direction: "recvonly" });
+        pc.addTransceiver("audio", { direction: "sendrecv" });
       }
 
       if (videoTracks.length > 0 && stream) {
@@ -214,7 +227,7 @@ export function useWebRTCCall({
           pc.addTrack(track, stream);
         }
       } else {
-        pc.addTransceiver("video", { direction: "recvonly" });
+        pc.addTransceiver("video", { direction: "sendrecv" });
       }
 
       pc.onicecandidate = (event) => {
@@ -538,18 +551,40 @@ export function useWebRTCCall({
       }
     };
 
-    const onVideoDisabledByHost = (data: { roomId?: string; targetUid?: string; uid?: string }) => {
+    const onVideoDisabledByHost = async (data: { roomId?: string; targetUid?: string; uid?: string }) => {
       if (data.roomId && data.roomId !== roomId) return;
       const target = data.targetUid ?? data.uid;
       if (target && target !== currentUidRef.current) return;
       const stream = localStreamRef.current;
       if (stream) {
         for (const track of stream.getVideoTracks()) {
-          track.enabled = false;
+          track.stop();
+          stream.removeTrack(track);
+        }
+        const remaining = stream.getTracks();
+        const nextStream = remaining.length > 0 ? new MediaStream(remaining) : null;
+        localStreamRef.current = nextStream;
+        setLocalStream(nextStream);
+      }
+      if (localVideoTrackRef.current) {
+        localVideoTrackRef.current.stop();
+        localVideoTrackRef.current = null;
+      }
+      for (const pc of peerConnectionsRef.current.values()) {
+        const videoTransceiver = pc
+          .getTransceivers()
+          .find((t) => t.receiver.track?.kind === "video" || t.sender.track?.kind === "video");
+        if (videoTransceiver?.sender) {
+          try {
+            await videoTransceiver.sender.replaceTrack(null);
+          } catch (error) {
+            console.warn("[WebRTC] No se pudo limpiar pista de video al desactivar por anfitrión:", error);
+          }
         }
       }
       videoEnabledRef.current = false;
       setVideoEnabled(false);
+      setHasVideoTrack(false);
       setCallNotice("El anfitrión desactivó tu cámara.");
       if (socket.connected) {
         socket.emit("media:state", {
@@ -616,14 +651,11 @@ export function useWebRTCCall({
     flushIceCandidates,
   ]);
 
-  // Ensure full cleanup if roomId changes or component unmounts.
-  useEffect(() => {
-    return () => {
-      cleanupCall(true);
-    };
-  }, [roomId, cleanupCall]);
+  const joinCall = useCallback(async (options: JoinCallOptions = { audio: true, video: true }) => {
+    if (options.roomId) roomIdRef.current = options.roomId;
+    if (options.socket) socketRef.current = options.socket;
+    if (typeof options.isRoomJoined === "boolean") roomJoinedRef.current = options.isRoomJoined;
 
-  const joinCall = useCallback(async () => {
     const socket = socketRef.current;
     const activeRoomId = roomIdRef.current;
     if (!activeRoomId || !socket || !socket.connected) {
@@ -631,6 +663,9 @@ export function useWebRTCCall({
       return;
     }
     if (inCallRef.current || isJoining) return;
+
+    const wantAudio = options.audio;
+    const wantVideo = options.video;
 
     const sessionSeq = callSessionSeqRef.current + 1;
     callSessionSeqRef.current = sessionSeq;
@@ -656,25 +691,34 @@ export function useWebRTCCall({
     let acquiredStream: MediaStream | null = null;
     let noticeMessage: string | null = null;
 
-    if (!navigator.mediaDevices?.getUserMedia) {
-      noticeMessage =
-        "Tu navegador no permite acceder a cámara o micrófono. Entraste en modo espectador.";
-    } else {
-      try {
-        acquiredStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
-      } catch (primaryError) {
-        const errorName = primaryError instanceof DOMException ? primaryError.name : "";
-        if (errorName === "NotAllowedError" || errorName === "PermissionDeniedError") {
-          noticeMessage =
-            "Permiso de cámara o micrófono denegado. Entraste a la llamada solo para ver y escuchar.";
-        } else {
-          // Try audio-only in case the user has a microphone without a camera
-          try {
-            acquiredStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-            noticeMessage = "No se detectó cámara disponible. Entraste solo con micrófono.";
-          } catch {
+    if (wantAudio || wantVideo) {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        noticeMessage =
+          "Tu navegador no permite acceder a cámara o micrófono. Entraste en modo espectador.";
+      } else {
+        try {
+          acquiredStream = await navigator.mediaDevices.getUserMedia({
+            audio: wantAudio,
+            video: wantVideo,
+          });
+        } catch (primaryError) {
+          const errorName = primaryError instanceof DOMException ? primaryError.name : "";
+          if (errorName === "NotAllowedError" || errorName === "PermissionDeniedError") {
             noticeMessage =
-              "No se detectó cámara ni micrófono disponibles. Entraste en modo espectador.";
+              "Permiso de cámara o micrófono denegado. Entraste a la llamada solo para ver y escuchar.";
+          } else if (wantAudio && wantVideo) {
+            // Try audio-only in case the user has a microphone without a camera
+            try {
+              acquiredStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+              noticeMessage = "No se detectó cámara disponible. Entraste solo con micrófono.";
+            } catch {
+              noticeMessage =
+                "No se detectó cámara ni micrófono disponibles. Entraste en modo espectador.";
+            }
+          } else {
+            noticeMessage = wantVideo
+              ? "No se detectó cámara disponible. Entraste sin video."
+              : "No se detectó micrófono disponible. Entraste silenciado.";
           }
         }
       }
@@ -691,14 +735,15 @@ export function useWebRTCCall({
     const hasVideo = videoTracks.length > 0;
 
     localStreamRef.current = acquiredStream;
-    audioEnabledRef.current = hasAudio;
-    videoEnabledRef.current = hasVideo;
+    localVideoTrackRef.current = videoTracks[0] ?? null;
+    audioEnabledRef.current = hasAudio && wantAudio;
+    videoEnabledRef.current = hasVideo && wantVideo;
 
     setLocalStream(acquiredStream);
     setHasAudioTrack(hasAudio);
     setHasVideoTrack(hasVideo);
-    setAudioEnabled(hasAudio);
-    setVideoEnabled(hasVideo);
+    setAudioEnabled(hasAudio && wantAudio);
+    setVideoEnabled(hasVideo && wantVideo);
     if (noticeMessage) setCallNotice(noticeMessage);
 
     inCallRef.current = true;
@@ -709,11 +754,60 @@ export function useWebRTCCall({
     cleanupCall(true);
   }, [cleanupCall]);
 
-  const toggleAudio = useCallback(() => {
+  const toggleAudio = useCallback(async () => {
     const stream = localStreamRef.current;
     const audioTracks = stream?.getAudioTracks() ?? [];
+
     if (audioTracks.length === 0) {
-      setCallNotice("No tienes un micrófono disponible o el permiso fue denegado.");
+      if (audioEnabledRef.current) {
+        audioEnabledRef.current = false;
+        setAudioEnabled(false);
+        return;
+      }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCallNotice("Tu navegador no permite acceder al micrófono.");
+        return;
+      }
+      try {
+        const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const newAudioTrack = micStream.getAudioTracks()[0];
+        if (!inCallRef.current || !newAudioTrack) {
+          stopMediaStream(micStream);
+          return;
+        }
+        const existingTracks = localStreamRef.current?.getTracks() ?? [];
+        const nextStream = new MediaStream([...existingTracks, newAudioTrack]);
+        localStreamRef.current = nextStream;
+        setLocalStream(nextStream);
+        setHasAudioTrack(true);
+        audioEnabledRef.current = true;
+        setAudioEnabled(true);
+
+        for (const pc of peerConnectionsRef.current.values()) {
+          const audioTransceiver = pc
+            .getTransceivers()
+            .find((t) => t.receiver.track?.kind === "audio" || t.sender.track?.kind === "audio");
+          if (audioTransceiver?.sender) {
+            try {
+              await audioTransceiver.sender.replaceTrack(newAudioTrack);
+            } catch (error) {
+              console.warn("[WebRTC] Error al inyectar pista de audio:", error);
+            }
+          }
+        }
+
+        const activeRoomId = roomIdRef.current;
+        const socket = socketRef.current;
+        if (activeRoomId && socket?.connected) {
+          socket.emit("media:state", {
+            roomId: activeRoomId,
+            audio: true,
+            video: videoEnabledRef.current,
+          });
+        }
+      } catch {
+        setCallNotice("No tienes un micrófono disponible o el permiso fue denegado.");
+      }
       return;
     }
 
@@ -735,29 +829,107 @@ export function useWebRTCCall({
     }
   }, [socketRef]);
 
-  const toggleVideo = useCallback(() => {
-    const stream = localStreamRef.current;
-    const videoTracks = stream?.getVideoTracks() ?? [];
-    if (videoTracks.length === 0) {
-      setCallNotice("No tienes una cámara disponible o el permiso fue denegado.");
+  const toggleVideo = useCallback(async () => {
+    const currentlyEnabled = videoEnabledRef.current;
+
+    if (currentlyEnabled) {
+      // Apagado real de hardware: detener pista, quitarla del stream y replaceTrack(null)
+      const stream = localStreamRef.current;
+      if (stream) {
+        for (const track of stream.getVideoTracks()) {
+          track.stop();
+          stream.removeTrack(track);
+        }
+        const remainingTracks = stream.getTracks();
+        const nextStream = remainingTracks.length > 0 ? new MediaStream(remainingTracks) : null;
+        localStreamRef.current = nextStream;
+        setLocalStream(nextStream);
+      }
+      if (localVideoTrackRef.current) {
+        localVideoTrackRef.current.stop();
+        localVideoTrackRef.current = null;
+      }
+
+      videoEnabledRef.current = false;
+      setVideoEnabled(false);
+      setHasVideoTrack(false);
+
+      for (const pc of peerConnectionsRef.current.values()) {
+        const videoTransceiver = pc
+          .getTransceivers()
+          .find((t) => t.receiver.track?.kind === "video" || t.sender.track?.kind === "video");
+        if (videoTransceiver?.sender) {
+          try {
+            await videoTransceiver.sender.replaceTrack(null);
+          } catch (error) {
+            console.warn("[WebRTC] Error al liberar pista de video en peer:", error);
+          }
+        }
+      }
+
+      const activeRoomId = roomIdRef.current;
+      const socket = socketRef.current;
+      if (activeRoomId && socket?.connected) {
+        socket.emit("media:state", {
+          roomId: activeRoomId,
+          audio: audioEnabledRef.current,
+          video: false,
+        });
+      }
       return;
     }
 
-    const nextVideo = !videoEnabledRef.current;
-    for (const track of videoTracks) {
-      track.enabled = nextVideo;
+    // Encender cámara desde cero solicitando una nueva pista física
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCallNotice("Tu navegador no permite acceder a la cámara.");
+      return;
     }
-    videoEnabledRef.current = nextVideo;
-    setVideoEnabled(nextVideo);
 
-    const activeRoomId = roomIdRef.current;
-    const socket = socketRef.current;
-    if (activeRoomId && socket?.connected) {
-      socket.emit("media:state", {
-        roomId: activeRoomId,
-        audio: audioEnabledRef.current,
-        video: nextVideo,
-      });
+    try {
+      const camStream = await navigator.mediaDevices.getUserMedia({ video: true });
+      const newVideoTrack = camStream.getVideoTracks()[0];
+      if (!inCallRef.current || !newVideoTrack) {
+        stopMediaStream(camStream);
+        return;
+      }
+      // Detener cualquier pista adicional inesperada
+      for (const extra of camStream.getTracks()) {
+        if (extra !== newVideoTrack) extra.stop();
+      }
+
+      const existingTracks = localStreamRef.current?.getTracks().filter((t) => t.kind !== "video") ?? [];
+      const nextStream = new MediaStream([...existingTracks, newVideoTrack]);
+      localVideoTrackRef.current = newVideoTrack;
+      localStreamRef.current = nextStream;
+      setLocalStream(nextStream);
+      setHasVideoTrack(true);
+      videoEnabledRef.current = true;
+      setVideoEnabled(true);
+
+      for (const pc of peerConnectionsRef.current.values()) {
+        const videoTransceiver = pc
+          .getTransceivers()
+          .find((t) => t.receiver.track?.kind === "video" || t.sender.track?.kind === "video");
+        if (videoTransceiver?.sender) {
+          try {
+            await videoTransceiver.sender.replaceTrack(newVideoTrack);
+          } catch (error) {
+            console.warn("[WebRTC] Error al inyectar nueva pista de video en peer:", error);
+          }
+        }
+      }
+
+      const activeRoomId = roomIdRef.current;
+      const socket = socketRef.current;
+      if (activeRoomId && socket?.connected) {
+        socket.emit("media:state", {
+          roomId: activeRoomId,
+          audio: audioEnabledRef.current,
+          video: true,
+        });
+      }
+    } catch {
+      setCallNotice("No tienes una cámara disponible o el permiso fue denegado.");
     }
   }, [socketRef]);
 

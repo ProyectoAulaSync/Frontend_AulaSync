@@ -1,5 +1,5 @@
-import { MicOff, Pin } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { MicOff, Pin, VideoOff } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import ParticipantMenu from "./ParticipantMenu";
 import { inicialesDeParticipante, type ParticipanteLlamada } from "./types";
 
@@ -23,9 +23,38 @@ export default function ParticipantTile({
   onDisableVideoPeer,
 }: ParticipantTileProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const [videoTrackRevision, setVideoTrackRevision] = useState(0);
 
+  useEffect(() => {
+    const tracks = participante.stream?.getVideoTracks() ?? [];
+    if (tracks.length === 0) return;
+
+    const handleTrackChange = () => {
+      setVideoTrackRevision((rev) => rev + 1);
+    };
+
+    for (const track of tracks) {
+      track.addEventListener("mute", handleTrackChange);
+      track.addEventListener("unmute", handleTrackChange);
+      track.addEventListener("ended", handleTrackChange);
+    }
+
+    return () => {
+      for (const track of tracks) {
+        track.removeEventListener("mute", handleTrackChange);
+        track.removeEventListener("unmute", handleTrackChange);
+        track.removeEventListener("ended", handleTrackChange);
+      }
+    };
+  }, [participante.stream]);
+
+  // Detección estricta: la cámara solo está activa si el estado lógico es true y la pista está 'live' (y no muted/ended).
+  void videoTrackRevision;
   const tienePistaVideoViva = Boolean(
-    participante.stream?.getVideoTracks().some((track) => track.readyState === "live"),
+    participante.stream?.getVideoTracks().some((track) => {
+      if (track.readyState !== "live") return false;
+      return participante.esLocal ? true : !track.muted;
+    }),
   );
   const mostrarVideo =
     participante.video && !participante.camaraDesactivadaPorAnfitrion && tienePistaVideoViva;
@@ -128,6 +157,12 @@ export default function ParticipantTile({
           <MicOff
             aria-label="Micrófono silenciado"
             className="h-3.5 w-3.5 shrink-0 text-red-300"
+          />
+        )}
+        {!mostrarVideo && (
+          <VideoOff
+            aria-label="Cámara apagada"
+            className="h-3.5 w-3.5 shrink-0 text-slate-300"
           />
         )}
       </div>

@@ -1,5 +1,5 @@
 import { useNavigate, useParams } from "react-router-dom";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { Socket } from "socket.io-client";
 import {
   AlertCircle,
@@ -24,14 +24,23 @@ import MenuOpciones from "../components/MenuOpciones";
 import MensajeChat from "../components/MensajeChat";
 import SkeletonMensajes from "../components/SkeletonMensaje";
 import AllParticipantsModal from "../components/call/AllParticipantsModal";
-import CallPipWindow from "../components/call/CallPipWindow";
-import RemoteAudioTracks from "../components/call/RemoteAudioTracks";
+import PreJoinCallModal from "../components/call/PreJoinCallModal";
 import VideoCallStage from "../components/call/VideoCallStage";
-import type { ParticipanteLlamada } from "../components/call/types";
+import {
+  construirParticipantesLlamada,
+  seleccionarParticipanteDestacado,
+} from "../components/call/types";
 import { useAuth } from "../hooks/useAuth";
+import { useCall } from "../hooks/useCall";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { useToast } from "../hooks/useToast";
-import { useWebRTCCall } from "../hooks/useWebRTCCall";
+import {
+  claveDiaLocal,
+  formatearFechaCompletaConDia,
+  formatearHoraMensaje,
+  formatearSeparadorFecha,
+  parsearFechaMensaje,
+} from "../lib/fechasChat";
 import { esAnfitrion } from "../lib/salas";
 import { eliminarSalaExterna } from "../lib/salasExternas";
 import { obtenerMateria } from "../lib/materias";
@@ -60,6 +69,7 @@ type MensajeChatData = {
   autorId: string;
   nombre: string;
   hora: string;
+  fechaMs: number | null;
   texto: string;
 };
 type ChatEstado =
@@ -73,41 +83,14 @@ type EstadoSala =
 type ErrorRealtime = { code?: string; message?: string; roomId?: string };
 type DatosSalaUnida = { roomId: string; participants: ParticipanteOnline[]; silenciados?: string[] };
 
-function formatearHora(valor: unknown): string {
-  let fecha: Date | null = null;
-
-  if (valor instanceof Date) {
-    fecha = valor;
-  } else if (typeof valor === "string" || typeof valor === "number") {
-    fecha = new Date(valor);
-  } else if (valor && typeof valor === "object") {
-    const timestamp = valor as {
-      _seconds?: unknown;
-      seconds?: unknown;
-      toDate?: () => Date;
-    };
-    if (typeof timestamp.toDate === "function") {
-      fecha = timestamp.toDate();
-    } else {
-      const segundos = timestamp._seconds ?? timestamp.seconds;
-      if (typeof segundos === "number" && Number.isFinite(segundos)) {
-        fecha = new Date(segundos * 1000);
-      }
-    }
-  }
-
-  if (!fecha || Number.isNaN(fecha.getTime())) return "--:--";
-  const horas = fecha.getHours().toString().padStart(2, "0");
-  const minutos = fecha.getMinutes().toString().padStart(2, "0");
-  return `${horas}:${minutos}`;
-}
-
 function mapearMensaje(mensaje: MensajeApi): MensajeChatData {
+  const fecha = parsearFechaMensaje(mensaje.createdAt);
   return {
     id: mensaje.id,
     autorId: mensaje.autorId,
     nombre: mensaje.autorNombre,
-    hora: formatearHora(mensaje.createdAt),
+    hora: formatearHoraMensaje(fecha ?? mensaje.createdAt),
+    fechaMs: fecha ? fecha.getTime() : null,
     texto: mensaje.texto,
   };
 }
@@ -168,6 +151,7 @@ export default function SalaPage() {
   const [intentoChat, setIntentoChat] = useState(0);
   const [socketActivo, setSocketActivo] = useState<Socket | null>(null);
   const [mostrarTodosEnLlamada, setMostrarTodosEnLlamada] = useState(false);
+  const [mostrarPreJoinModal, setMostrarPreJoinModal] = useState(false);
   const socketRef = useRef<Socket | null>(null);
   const mensajesRef = useRef<MensajeChatData[]>([]);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
@@ -178,16 +162,42 @@ export default function SalaPage() {
   usePageTitle("Sala");
 
   const isRoomJoinedRealtime = Boolean(idSalaCargada && presenciaSala.roomId === idSalaCargada);
-  const llamada = useWebRTCCall({
-    roomId: idSalaCargada,
-    socket: socketActivo,
-    isRoomJoined: isRoomJoinedRealtime,
-    currentUid: uidPerfil,
-  });
+  const llamada = useCall();
   const cleanupCallRef = useRef(llamada.cleanupCall);
+  const activeCallRoomIdRef = useRef(llamada.activeRoomId);
+  const inCallRef = useRef(llamada.inCall);
+  const isJoiningRef = useRef(llamada.isJoining);
   useEffect(() => {
     cleanupCallRef.current = llamada.cleanupCall;
-  }, [llamada.cleanupCall]);
+    activeCallRoomIdRef.current = llamada.activeRoomId;
+    inCallRef.current = llamada.inCall;
+    isJoiningRef.current = llamada.isJoining;
+  }, [llamada.cleanupCall, llamada.activeRoomId, llamada.inCall, llamada.isJoining]);
+
+  const salaCargadaNombre = estadoSala.tipo === "lista" ? estadoSala.sala.nombre : undefined;
+  const salaCargadaAnfitrionId = estadoSala.tipo === "lista" ? (estadoSala.sala.anfitrionId ?? null) : undefined;
+  const syncRoomMeta = llamada.syncRoomMeta;
+
+  useEffect(() => {
+    if (!idSalaCargada || llamada.activeRoomId !== idSalaCargada) return;
+    syncRoomMeta({
+      roomId: idSalaCargada,
+      roomName: salaCargadaNombre,
+      anfitrionId: salaCargadaAnfitrionId,
+      socket: socketActivo,
+      isRoomJoined: isRoomJoinedRealtime,
+      members: miembros,
+    });
+  }, [
+    idSalaCargada,
+    llamada.activeRoomId,
+    salaCargadaNombre,
+    salaCargadaAnfitrionId,
+    socketActivo,
+    isRoomJoinedRealtime,
+    miembros,
+    syncRoomMeta,
+  ]);
 
   const manejarAccesoDenegado = useCallback((roomId: string, mensaje: string) => {
     cleanupCallRef.current(false);
@@ -496,8 +506,9 @@ export default function SalaPage() {
 
     return () => {
       controlador.abort();
-      cleanupCallRef.current(true);
-      socket?.emit("room:leave", { roomId });
+      const mantenerLlamadaActiva =
+        activeCallRoomIdRef.current === roomId && (inCallRef.current || isJoiningRef.current);
+
       socket?.off("room:joined", onSalaUnida);
       socket?.off("room:user-joined", onUsuarioUnido);
       socket?.off("room:user-left", onUsuarioSalio);
@@ -510,9 +521,13 @@ export default function SalaPage() {
       socket?.off("connect", onConnect);
       socket?.off("disconnect", onDisconnect);
       socket?.off("connect_error", onConnectError);
-      if (socketRef.current === socket) socketRef.current = null;
-      setSocketActivo(null);
-      desconectar();
+
+      if (!mantenerLlamadaActiva) {
+        socket?.emit("room:leave", { roomId });
+        if (socketRef.current === socket) socketRef.current = null;
+        setSocketActivo(null);
+        desconectar();
+      }
     };
   }, [
     estadoSala.tipo,
@@ -666,7 +681,13 @@ export default function SalaPage() {
 
   function salirDeSala() {
     setMostrarConfirmacionSalida(false);
-    llamada.leaveCall();
+    if (llamada.activeRoomId === id && (llamada.inCall || llamada.isJoining)) {
+      llamada.leaveCall();
+    }
+    if (id) {
+      socketRef.current?.emit("room:leave", { roomId: id });
+    }
+    desconectar();
     navigate("/panel");
   }
 
@@ -699,65 +720,45 @@ export default function SalaPage() {
 
   const materia = uidPerfil ? obtenerMateria(uidPerfil, estadoSala.sala.id) : null;
 
+  const estaEnLlamadaDeEstaSala = Boolean(
+    idSalaCargada && llamada.activeRoomId === idSalaCargada && llamada.inCall,
+  );
+  const estaUniendoseAEstaSala = Boolean(
+    idSalaCargada && llamada.activeRoomId === idSalaCargada && llamada.isJoining,
+  );
+
   const nombreLocalLlamada = `${perfil?.nombres ?? ""} ${perfil?.apellidos ?? ""}`.trim()
     || perfil?.username
     || uidPerfil
     || "Tú";
-  const participanteLocalLlamada: ParticipanteLlamada = {
-    uid: uidPerfil ?? "local",
-    nombre: nombreLocalLlamada,
-    username: perfil?.username ?? "",
-    avatar: perfil?.avatar ?? null,
-    esAnfitrion: esLaPersonaAnfitriona,
-    esLocal: true,
-    audio: llamada.audioEnabled,
-    video: llamada.videoEnabled,
-    stream: llamada.localStream,
-    silenciadoPorAnfitrion: false,
-    camaraDesactivadaPorAnfitrion: false,
-  };
   const miembrosPorUid = new Map(miembros.map((miembro) => [miembro.uid, miembro]));
-  const participantesRemotosLlamada: ParticipanteLlamada[] = llamada.remotePeers.map((peer) => {
-    const miembro = miembrosPorUid.get(peer.uid);
-    const nombre = peer.nombre !== peer.uid
-      ? peer.nombre
-      : miembro?.nombre || peer.username || peer.uid;
-    return {
-      uid: peer.uid,
-      nombre,
-      username: peer.username || miembro?.username || peer.uid,
-      avatar: peer.avatar,
-      esAnfitrion: Boolean(estadoSala.sala.anfitrionId && peer.uid === estadoSala.sala.anfitrionId),
-      esLocal: false,
-      audio: peer.audio,
-      video: peer.video,
-      stream: peer.stream,
-      silenciadoPorAnfitrion: peer.locallyMutedByHost,
-      camaraDesactivadaPorAnfitrion: peer.locallyVideoDisabledByHost,
-    };
+  const {
+    participanteLocal: participanteLocalLlamada,
+    participantesRemotos: participantesRemotosLlamada,
+    participantes: participantesEnLlamada,
+  } = construirParticipantesLlamada({
+    uidLocal: uidPerfil,
+    nombreLocal: nombreLocalLlamada,
+    usernameLocal: perfil?.username ?? "",
+    avatarLocal: perfil?.avatar ?? null,
+    esAnfitrionLocal: esLaPersonaAnfitriona,
+    anfitrionId: estadoSala.sala.anfitrionId ?? null,
+    audioEnabled: llamada.audioEnabled,
+    videoEnabled: llamada.videoEnabled,
+    localStream: llamada.localStream,
+    remotePeers: llamada.remotePeers,
+    miembrosPorUid,
   });
-  const participantesEnLlamada = [participanteLocalLlamada, ...participantesRemotosLlamada];
-  const participanteDestacado = (() => {
-    if (llamada.pinnedUid) {
-      const fijado = participantesEnLlamada.find((participante) => participante.uid === llamada.pinnedUid);
-      if (fijado) return fijado;
-    }
-    const anfitrionRemoto = participantesRemotosLlamada.find((participante) => participante.esAnfitrion);
-    if (anfitrionRemoto) return anfitrionRemoto;
-
-    const conVideoActivo =
-      participantesRemotosLlamada.find(
-        (participante) => participante.video && !participante.camaraDesactivadaPorAnfitrion,
-      )
-      ?? (participanteLocalLlamada.video ? participanteLocalLlamada : undefined);
-    if (conVideoActivo) return conVideoActivo;
-
-    return participantesRemotosLlamada[0] ?? participanteLocalLlamada;
-  })();
+  const participanteDestacado = seleccionarParticipanteDestacado({
+    pinnedUid: llamada.pinnedUid,
+    participantes: participantesEnLlamada,
+    participantesRemotos: participantesRemotosLlamada,
+    participanteLocal: participanteLocalLlamada,
+  });
   const otrosParticipantesLlamada = participantesEnLlamada.filter(
     (participante) => participante.uid !== participanteDestacado.uid,
   );
-  const mostrarVistaDividida = llamada.inCall && !llamada.isPip;
+  const mostrarVistaDividida = estaEnLlamadaDeEstaSala && !llamada.isPip;
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-slate-50 px-4 py-4 md:px-8">
@@ -778,14 +779,14 @@ export default function SalaPage() {
           </div>
 
           <div ref={menusRef} className="relative flex flex-wrap items-center gap-2">
-            {!llamada.inCall && (
+            {!estaEnLlamadaDeEstaSala && (
               <Boton
                 variante="primary"
-                cargando={llamada.isJoining}
+                cargando={estaUniendoseAEstaSala}
                 textoCargando="Conectando..."
                 disabled={!socketConectado}
                 aria-label="Unirse a llamada"
-                onClick={() => void llamada.joinCall()}
+                onClick={() => setMostrarPreJoinModal(true)}
                 icono={<Video aria-hidden="true" className="h-4 w-4" />}
               >
                 Unirse a llamada
@@ -967,8 +968,8 @@ export default function SalaPage() {
               esAnfitrionActual={esLaPersonaAnfitriona}
               audioEnabled={llamada.audioEnabled}
               videoEnabled={llamada.videoEnabled}
-              onToggleAudio={llamada.toggleAudio}
-              onToggleVideo={llamada.toggleVideo}
+              onToggleAudio={() => void llamada.toggleAudio()}
+              onToggleVideo={() => void llamada.toggleVideo()}
               onEnterPip={() => llamada.setIsPip(true)}
               onLeaveCall={() => {
                 setMostrarTodosEnLlamada(false);
@@ -1038,15 +1039,50 @@ export default function SalaPage() {
                       <p className="mt-1 text-sm text-text-muted">Escribe el primero.</p>
                     </div>
                   ) : (
-                    mensajes.map((mensaje) => (
-                      <MensajeChat
-                        key={mensaje.id}
-                        texto={mensaje.texto}
-                        nombre={mensaje.nombre}
-                        hora={mensaje.hora}
-                        esPropio={mensaje.autorId === uidPerfil}
-                      />
-                    ))
+                    mensajes.map((mensaje, indice) => {
+                      const fechaMsg = mensaje.fechaMs !== null ? new Date(mensaje.fechaMs) : null;
+                      const mensajeAnterior = indice > 0 ? mensajes[indice - 1] : null;
+                      const fechaAnterior =
+                        mensajeAnterior && mensajeAnterior.fechaMs !== null
+                          ? new Date(mensajeAnterior.fechaMs)
+                          : null;
+                      const cambiaDia =
+                        fechaMsg !== null &&
+                        (fechaAnterior === null ||
+                          claveDiaLocal(fechaMsg) !== claveDiaLocal(fechaAnterior));
+                      const separador = cambiaDia && fechaMsg ? formatearSeparadorFecha(fechaMsg) : null;
+                      const fechaCompleta = cambiaDia && fechaMsg ? formatearFechaCompletaConDia(fechaMsg) : null;
+
+                      return (
+                        <Fragment key={mensaje.id}>
+                          {separador && fechaCompleta && (
+                            <div className="my-3 flex justify-center">
+                              <div
+                                tabIndex={0}
+                                title={fechaCompleta}
+                                className="group relative inline-flex items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+                              >
+                                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
+                                  {separador}
+                                </span>
+                                <span
+                                  role="tooltip"
+                                  className="pointer-events-none absolute bottom-full z-20 mb-1.5 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-medium text-white opacity-0 shadow-md transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
+                                >
+                                  {fechaCompleta}
+                                </span>
+                              </div>
+                            </div>
+                          )}
+                          <MensajeChat
+                            texto={mensaje.texto}
+                            nombre={mensaje.nombre}
+                            hora={mensaje.hora}
+                            esPropio={mensaje.autorId === uidPerfil}
+                          />
+                        </Fragment>
+                      );
+                    })
                   )}
                 </>
               )}
@@ -1125,33 +1161,28 @@ export default function SalaPage() {
         onConfirmar={salirDeSala}
       />
 
-      {llamada.inCall && (
-        <RemoteAudioTracks peers={llamada.remotePeers} />
-      )}
-
-      {llamada.inCall && llamada.isPip && (
-        <CallPipWindow
-          destacado={participanteDestacado}
-          totalEnLlamada={participantesEnLlamada.length}
-          audioEnabled={llamada.audioEnabled}
-          videoEnabled={llamada.videoEnabled}
-          pinnedUid={llamada.pinnedUid}
-          esAnfitrionActual={esLaPersonaAnfitriona}
-          onToggleAudio={llamada.toggleAudio}
-          onToggleVideo={llamada.toggleVideo}
-          onExpand={() => llamada.setIsPip(false)}
-          onLeaveCall={() => {
-            setMostrarTodosEnLlamada(false);
-            llamada.leaveCall();
-          }}
-          onTogglePin={llamada.togglePin}
-          onMutePeer={llamada.mutePeer}
-          onDisableVideoPeer={llamada.disablePeerVideo}
-        />
-      )}
+      <PreJoinCallModal
+        abierto={mostrarPreJoinModal}
+        cargando={estaUniendoseAEstaSala}
+        onCerrar={() => setMostrarPreJoinModal(false)}
+        onConfirmar={(opciones) => {
+          setMostrarPreJoinModal(false);
+          if (!socketActivo || !idSalaCargada) return;
+          void llamada.joinRoomCall({
+            roomId: idSalaCargada,
+            roomName: estadoSala.sala.nombre,
+            anfitrionId: estadoSala.sala.anfitrionId ?? null,
+            socket: socketActivo,
+            isRoomJoined: isRoomJoinedRealtime,
+            audio: opciones.audio,
+            video: opciones.video,
+            members: miembros,
+          });
+        }}
+      />
 
       <AllParticipantsModal
-        abierto={llamada.inCall && mostrarTodosEnLlamada}
+        abierto={estaEnLlamadaDeEstaSala && mostrarTodosEnLlamada}
         participantes={participantesEnLlamada}
         pinnedUid={llamada.pinnedUid}
         esAnfitrionActual={esLaPersonaAnfitriona}
