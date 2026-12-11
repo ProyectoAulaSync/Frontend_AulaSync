@@ -12,9 +12,7 @@ type ParticipantTileProps = {
   esAnfitrionActual: boolean;
   onTogglePin: (uid: string) => void;
   onMutePeer: (uid: string) => void;
-  onUnmutePeer?: (uid: string) => void;
   onDisableVideoPeer: (uid: string) => void;
-  onEnableVideoPeer?: (uid: string) => void;
 };
 
 export default function ParticipantTile({
@@ -25,9 +23,7 @@ export default function ParticipantTile({
   esAnfitrionActual,
   onTogglePin,
   onMutePeer,
-  onUnmutePeer,
   onDisableVideoPeer,
-  onEnableVideoPeer,
 }: ParticipantTileProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [videoTrackRevision, setVideoTrackRevision] = useState(0);
@@ -157,9 +153,7 @@ export default function ParticipantTile({
             esAnfitrionActual={esAnfitrionActual}
             onTogglePin={onTogglePin}
             onMutePeer={onMutePeer}
-            onUnmutePeer={onUnmutePeer}
             onDisableVideoPeer={onDisableVideoPeer}
-            onEnableVideoPeer={onEnableVideoPeer}
           />
         </div>
       )}

@@ -34,6 +34,7 @@ type CallPipWindowProps = {
   destacado: ParticipanteLlamada;
   presentador: ParticipanteLlamada | null;
   compartiendoPantalla: boolean;
+  pantallaPropia: MediaStream | null;
   onStopScreenShare: () => void;
   totalEnLlamada: number;
   audioEnabled: boolean;
@@ -46,9 +47,7 @@ type CallPipWindowProps = {
   onLeaveCall: () => void;
   onTogglePin: (uid: string) => void;
   onMutePeer: (uid: string) => void;
-  onUnmutePeer?: (uid: string) => void;
   onDisableVideoPeer: (uid: string) => void;
-  onEnableVideoPeer?: (uid: string) => void;
   onUnsupportedExternalPip?: () => void;
 };
 
@@ -74,6 +73,7 @@ export default function CallPipWindow({
   destacado,
   presentador,
   compartiendoPantalla,
+  pantallaPropia,
   onStopScreenShare,
   totalEnLlamada,
   audioEnabled,
@@ -86,9 +86,7 @@ export default function CallPipWindow({
   onLeaveCall,
   onTogglePin,
   onMutePeer,
-  onUnmutePeer,
   onDisableVideoPeer,
-  onEnableVideoPeer,
   onUnsupportedExternalPip,
 }: CallPipWindowProps) {
   const asideRef = useRef<HTMLElement>(null);
@@ -265,7 +263,11 @@ export default function CallPipWindow({
           </button>
         )}
 
-        {presentador ? (
+        {compartiendoPantalla && pantallaPropia ? (
+          <div className="aspect-video w-full">
+            <PantallaRemota key="pantalla-propia" stream={pantallaPropia} compacta />
+          </div>
+        ) : presentador ? (
           <div className="aspect-video w-full">
             <PantallaRemota key={presentador.uid} stream={presentador.stream} nombre={presentador.nombre} compacta />
           </div>
@@ -277,9 +279,7 @@ export default function CallPipWindow({
             esAnfitrionActual={esAnfitrionActual}
             onTogglePin={onTogglePin}
             onMutePeer={onMutePeer}
-            onUnmutePeer={onUnmutePeer}
             onDisableVideoPeer={onDisableVideoPeer}
-            onEnableVideoPeer={onEnableVideoPeer}
           />
         )}
 

@@ -283,9 +283,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       selectVideoDevice: llamada.selectVideoDevice,
       togglePin: llamada.togglePin,
       mutePeer: llamada.mutePeer,
-      unmutePeer: llamada.unmutePeer,
       disablePeerVideo: llamada.disablePeerVideo,
-      enablePeerVideo: llamada.enablePeerVideo,
       clearNotice: llamada.clearNotice,
     }),
     [
@@ -300,7 +298,6 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       llamada.callNotice,
       llamada.clearNotice,
       llamada.disablePeerVideo,
-      llamada.enablePeerVideo,
       llamada.hasAudioTrack,
       llamada.hasVideoTrack,
       llamada.inCall,
@@ -318,7 +315,6 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       llamada.toggleAudio,
       llamada.togglePin,
       llamada.toggleVideo,
-      llamada.unmutePeer,
       llamada.videoDevices,
       llamada.videoEnabled,
       llamada.isSharingScreen,
@@ -331,6 +327,15 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     ],
   );
 
+  // Avisar cuando el anfitrión cambia mi micrófono o mi cámara, aunque no esté en la sala.
+  const ultimoAvisoAnfitrionRef = useRef(0);
+  useEffect(() => {
+    const evento = llamada.hostEvent;
+    if (!evento || evento.id === ultimoAvisoAnfitrionRef.current) return;
+    ultimoAvisoAnfitrionRef.current = evento.id;
+    mostrarAviso(evento.mensaje, "info");
+  }, [llamada.hostEvent, mostrarAviso]);
+
   return (
     <CallContext.Provider value={value}>
       {children}
@@ -342,6 +347,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
           destacado={participanteDestacado}
           presentador={participantes.find((p) => p.uid === llamada.presenter?.uid) ?? null}
           compartiendoPantalla={llamada.isSharingScreen}
+          pantallaPropia={llamada.screenStream}
           onStopScreenShare={() => void llamada.stopScreenShare()}
           totalEnLlamada={participantes.length}
           audioEnabled={llamada.audioEnabled}
@@ -354,9 +360,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
           onLeaveCall={leaveCall}
           onTogglePin={llamada.togglePin}
           onMutePeer={llamada.mutePeer}
-          onUnmutePeer={llamada.unmutePeer}
           onDisableVideoPeer={llamada.disablePeerVideo}
-          onEnableVideoPeer={llamada.enablePeerVideo}
           onUnsupportedExternalPip={() =>
             mostrarAviso(
               "El navegador bloqueó la ventana flotante externa. Permite las ventanas emergentes para abrirla.",

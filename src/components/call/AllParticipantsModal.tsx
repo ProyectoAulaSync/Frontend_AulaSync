@@ -11,9 +11,7 @@ type AllParticipantsModalProps = {
   onCerrar: () => void;
   onTogglePin: (uid: string) => void;
   onMutePeer: (uid: string) => void;
-  onUnmutePeer?: (uid: string) => void;
   onDisableVideoPeer: (uid: string) => void;
-  onEnableVideoPeer?: (uid: string) => void;
 };
 
 export default function AllParticipantsModal({
@@ -24,9 +22,7 @@ export default function AllParticipantsModal({
   onCerrar,
   onTogglePin,
   onMutePeer,
-  onUnmutePeer,
   onDisableVideoPeer,
-  onEnableVideoPeer,
 }: AllParticipantsModalProps) {
   return (
     <ModalBase
@@ -53,9 +49,7 @@ export default function AllParticipantsModal({
                 esAnfitrionActual={esAnfitrionActual}
                 onTogglePin={onTogglePin}
                 onMutePeer={onMutePeer}
-                onUnmutePeer={onUnmutePeer}
                 onDisableVideoPeer={onDisableVideoPeer}
-                onEnableVideoPeer={onEnableVideoPeer}
               />
               <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-3 py-2 text-xs text-slate-500">
                 <span className="truncate font-medium text-slate-900">

@@ -65,9 +65,7 @@ export type CallContextValue = {
   selectVideoDevice: (deviceId: string) => Promise<void>;
   togglePin: (uid: string) => void;
   mutePeer: (uid: string) => void;
-  unmutePeer: (uid: string) => void;
   disablePeerVideo: (uid: string) => void;
-  enablePeerVideo: (uid: string) => void;
   clearNotice: () => void;
 };
 
