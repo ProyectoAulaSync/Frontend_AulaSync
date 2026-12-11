@@ -163,6 +163,9 @@ export default function SalaPage() {
   const [socketActivo, setSocketActivo] = useState<Socket | null>(null);
   const [mostrarTodosEnLlamada, setMostrarTodosEnLlamada] = useState(false);
   const [mostrarPreJoinModal, setMostrarPreJoinModal] = useState(false);
+  const [chatAbierto, setChatAbierto] = useState(false);
+  const [mensajesVistos, setMensajesVistos] = useState(0);
+  const [pantallaCompletaActiva, setPantallaCompletaActiva] = useState(false);
   const socketRef = useRef<Socket | null>(null);
   const mensajesRef = useRef<MensajeChatData[]>([]);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
@@ -550,7 +553,16 @@ export default function SalaPage() {
   useEffect(() => {
     const contenedor = messagesContainerRef.current;
     if (contenedor) contenedor.scrollTop = contenedor.scrollHeight;
-  }, [chat]);
+  }, [chat, chatAbierto]);
+
+  useEffect(() => {
+    if (!pantallaCompletaActiva) return;
+    const salirConEscape = (evento: KeyboardEvent) => {
+      if (evento.key === "Escape") setPantallaCompletaActiva(false);
+    };
+    window.addEventListener("keydown", salirConEscape);
+    return () => window.removeEventListener("keydown", salirConEscape);
+  }, [pantallaCompletaActiva]);
 
   const sala = estadoSala.tipo === "lista" ? estadoSala.sala : null;
   const esLaPersonaAnfitriona = Boolean(sala && uidPerfil && esAnfitrion(sala, uidPerfil));
@@ -773,6 +785,15 @@ export default function SalaPage() {
     (participante) => participante.uid !== participanteDestacado.uid,
   );
   const mostrarVistaDividida = estaEnLlamadaDeEstaSala && !llamada.isPip;
+  const pantallaCompleta = mostrarVistaDividida && pantallaCompletaActiva;
+  const presentadorLlamada = estaEnLlamadaDeEstaSala ? llamada.presenter : null;
+  const participantePresentador =
+    participantesRemotosLlamada.find((participante) => participante.uid === presentadorLlamada?.uid) ?? null;
+  const mensajesSinLeer = chatAbierto ? 0 : Math.max(0, mensajes.length - mensajesVistos);
+  function alternarChat() {
+    setMensajesVistos(mensajes.length);
+    setChatAbierto((abierto) => !abierto);
+  }
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-slate-50 px-4 py-4 md:px-8">
@@ -977,13 +998,30 @@ export default function SalaPage() {
 
         <div
           className={
-            mostrarVistaDividida
-              ? "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto lg:flex-row lg:overflow-hidden"
-              : "grid min-h-0 flex-1 grid-cols-1 gap-5"
+            pantallaCompleta
+              ? "fixed inset-0 z-50 flex gap-2 bg-slate-50 p-1.5"
+              : mostrarVistaDividida
+                ? "relative flex min-h-0 flex-1 gap-3"
+                : "grid min-h-0 flex-1 grid-cols-1 gap-5"
           }
         >
           {mostrarVistaDividida && (
             <VideoCallStage
+              nombreSala={estadoSala.sala.nombre}
+              presentador={participantePresentador}
+              nombrePresentador={
+                presentadorLlamada ? (participantePresentador?.nombre ?? presentadorLlamada.nombre) : null
+              }
+              compartiendoPantalla={llamada.isSharingScreen}
+              pantallaPropia={llamada.screenStream}
+              iniciandoPantalla={llamada.isStartingScreenShare}
+              onStartScreenShare={() => void llamada.startScreenShare()}
+              onStopScreenShare={() => void llamada.stopScreenShare()}
+              chatAbierto={chatAbierto}
+              mensajesSinLeer={mensajesSinLeer}
+              onToggleChat={alternarChat}
+              pantallaCompleta={pantallaCompleta}
+              onTogglePantallaCompleta={() => setPantallaCompletaActiva((activa) => !activa)}
               destacado={participanteDestacado}
               otrosParticipantes={otrosParticipantesLlamada}
               totalEnLlamada={participantesEnLlamada.length}
@@ -999,9 +1037,13 @@ export default function SalaPage() {
               selectVideoDevice={llamada.selectVideoDevice}
               onToggleAudio={() => void llamada.toggleAudio()}
               onToggleVideo={() => void llamada.toggleVideo()}
-              onEnterPip={() => llamada.setIsPip(true)}
+              onEnterPip={() => {
+                setPantallaCompletaActiva(false);
+                llamada.setIsPip(true);
+              }}
               onLeaveCall={() => {
                 setMostrarTodosEnLlamada(false);
+                setPantallaCompletaActiva(false);
                 llamada.leaveCall();
               }}
               onOpenAllParticipants={() => setMostrarTodosEnLlamada(true)}
@@ -1013,11 +1055,17 @@ export default function SalaPage() {
             />
           )}
 
+          {/* En llamada el chat es un panel que se abre desde la barra: al lado en computador, encima en celular. */}
           <section
+            aria-label="Chat de la sala"
             className={
-              mostrarVistaDividida
-                ? "flex min-h-[320px] w-full shrink-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm lg:min-h-0 lg:w-[380px] xl:w-[420px]"
-                : "flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border-decor bg-white shadow-sm"
+              !mostrarVistaDividida
+                ? "flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border-decor bg-white shadow-sm"
+                : !chatAbierto
+                  ? "hidden"
+                  : `absolute inset-y-2 right-2 z-30 flex w-[calc(100%-1rem)] max-w-[340px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl ${
+                      pantallaCompleta ? "" : "lg:static lg:w-[340px] lg:shrink-0 lg:shadow-sm xl:w-[370px] xl:max-w-none"
+                    }`
             }
           >
             <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-decor px-5 py-4">
@@ -1030,6 +1078,16 @@ export default function SalaPage() {
                   <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-primary" />
                   <span>{errorRealtime}</span>
                 </p>
+              )}
+              {mostrarVistaDividida && (
+                <button
+                  type="button"
+                  onClick={alternarChat}
+                  aria-label="Cerrar chat"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                >
+                  <X aria-hidden="true" className="h-4 w-4" />
+                </button>
               )}
             </div>
 
