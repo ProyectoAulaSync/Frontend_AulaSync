@@ -1,4 +1,4 @@
-import { Mic, MicOff, MoreVertical, Pin, PinOff, Video, VideoOff } from "lucide-react";
+import { MicOff, MoreVertical, Pin, PinOff, VideoOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ParticipanteLlamada } from "./types";
@@ -9,9 +9,7 @@ type ParticipantMenuProps = {
   esAnfitrionActual: boolean;
   onTogglePin: (uid: string) => void;
   onMutePeer: (uid: string) => void;
-  onUnmutePeer?: (uid: string) => void;
   onDisableVideoPeer: (uid: string) => void;
-  onEnableVideoPeer?: (uid: string) => void;
 };
 
 export default function ParticipantMenu({
@@ -20,9 +18,7 @@ export default function ParticipantMenu({
   esAnfitrionActual,
   onTogglePin,
   onMutePeer,
-  onUnmutePeer,
   onDisableVideoPeer,
-  onEnableVideoPeer,
 }: ParticipantMenuProps) {
   const [abierto, setAbierto] = useState(false);
   const [posicion, setPosicion] = useState<{ top: number; left: number } | null>(null);
@@ -144,52 +140,28 @@ export default function ParticipantMenu({
                 <button
                   type="button"
                   role="menuitem"
+                  disabled={!participante.audio}
                   onClick={() => {
-                    if (participante.silenciadoPorAnfitrion) {
-                      onUnmutePeer?.(participante.uid);
-                    } else {
-                      onMutePeer(participante.uid);
-                    }
+                    onMutePeer(participante.uid);
                     cerrar(true);
                   }}
-                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm font-medium text-slate-900 transition-colors hover:bg-slate-50"
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm font-medium text-slate-900 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:bg-transparent"
                 >
-                  {participante.silenciadoPorAnfitrion ? (
-                    <>
-                      <Mic aria-hidden="true" className="h-4 w-4 text-blue-600" />
-                      <span>Habilitar micrófono</span>
-                    </>
-                  ) : (
-                    <>
-                      <MicOff aria-hidden="true" className="h-4 w-4 text-slate-600" />
-                      <span>Silenciar micrófono</span>
-                    </>
-                  )}
+                  <MicOff aria-hidden="true" className="h-4 w-4 text-slate-600" />
+                  <span>{participante.audio ? "Silenciar micrófono" : "Micrófono apagado"}</span>
                 </button>
                 <button
                   type="button"
                   role="menuitem"
+                  disabled={!participante.video}
                   onClick={() => {
-                    if (participante.camaraDesactivadaPorAnfitrion) {
-                      onEnableVideoPeer?.(participante.uid);
-                    } else {
-                      onDisableVideoPeer(participante.uid);
-                    }
+                    onDisableVideoPeer(participante.uid);
                     cerrar(true);
                   }}
-                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm font-medium text-slate-900 transition-colors hover:bg-slate-50"
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm font-medium text-slate-900 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:bg-transparent"
                 >
-                  {participante.camaraDesactivadaPorAnfitrion ? (
-                    <>
-                      <Video aria-hidden="true" className="h-4 w-4 text-blue-600" />
-                      <span>Habilitar cámara</span>
-                    </>
-                  ) : (
-                    <>
-                      <VideoOff aria-hidden="true" className="h-4 w-4 text-slate-600" />
-                      <span>Apagar cámara</span>
-                    </>
-                  )}
+                  <VideoOff aria-hidden="true" className="h-4 w-4 text-slate-600" />
+                  <span>{participante.video ? "Apagar cámara" : "Cámara apagada"}</span>
                 </button>
               </>
             )}

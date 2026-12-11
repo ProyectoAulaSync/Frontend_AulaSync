@@ -21,9 +21,7 @@ type VideoCallStageProps = Omit<BarraControlesProps, "nombrePresentador"> & {
   onOpenAllParticipants: () => void;
   onTogglePin: (uid: string) => void;
   onMutePeer: (uid: string) => void;
-  onUnmutePeer?: (uid: string) => void;
   onDisableVideoPeer: (uid: string) => void;
-  onEnableVideoPeer?: (uid: string) => void;
 };
 
 export default function VideoCallStage(props: VideoCallStageProps) {
@@ -54,9 +52,7 @@ export default function VideoCallStage(props: VideoCallStageProps) {
       esAnfitrionActual={props.esAnfitrionActual}
       onTogglePin={props.onTogglePin}
       onMutePeer={props.onMutePeer}
-      onUnmutePeer={props.onUnmutePeer}
       onDisableVideoPeer={props.onDisableVideoPeer}
-      onEnableVideoPeer={props.onEnableVideoPeer}
     />
   );
 

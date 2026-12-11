@@ -1095,9 +1095,7 @@ export default function SalaPage() {
               onOpenAllParticipants={() => setMostrarTodosEnLlamada(true)}
               onTogglePin={llamada.togglePin}
               onMutePeer={llamada.mutePeer}
-              onUnmutePeer={llamada.unmutePeer}
               onDisableVideoPeer={llamada.disablePeerVideo}
-              onEnableVideoPeer={llamada.enablePeerVideo}
             />
           )}
 
@@ -1385,9 +1383,7 @@ export default function SalaPage() {
         onCerrar={() => setMostrarTodosEnLlamada(false)}
         onTogglePin={llamada.togglePin}
         onMutePeer={llamada.mutePeer}
-        onUnmutePeer={llamada.unmutePeer}
         onDisableVideoPeer={llamada.disablePeerVideo}
-        onEnableVideoPeer={llamada.enablePeerVideo}
       />
     </div>
   );

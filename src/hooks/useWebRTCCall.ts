@@ -105,6 +105,13 @@ export function useWebRTCCall({
   const [pinnedUid, setPinnedUid] = useState<string | null>(null);
   const [isPip, setIsPip] = useState(false);
   const [callNotice, setCallNotice] = useState<string | null>(null);
+  // Acciones del anfitrión sobre mi audio/cámara. El id permite repetir el mismo texto.
+  const [hostEvent, setHostEvent] = useState<{ id: number; mensaje: string } | null>(null);
+  const hostEventSeqRef = useRef(0);
+  const avisarAccionAnfitrion = useCallback((mensaje: string) => {
+    hostEventSeqRef.current += 1;
+    setHostEvent({ id: hostEventSeqRef.current, mensaje });
+  }, []);
   const [audioDevices, setAudioDevices] = useState<MediaDeviceInfo[]>([]);
   const [videoDevices, setVideoDevices] = useState<MediaDeviceInfo[]>([]);
   const [selectedAudioDeviceId, setSelectedAudioDeviceId] = useState<string>("");
@@ -738,10 +745,7 @@ export function useWebRTCCall({
       cleanupCall(false);
     };
 
-    const onPeerMutedByHost = (data: { roomId?: string; targetUid?: string; uid?: string }) => {
-      if (data.roomId && data.roomId !== roomId) return;
-      const target = data.targetUid ?? data.uid;
-      if (target && target !== currentUidRef.current) return;
+    const apagarMicrofonoPorAnfitrion = (avisar: boolean) => {
       const stream = localStreamRef.current;
       if (stream) {
         for (const track of stream.getAudioTracks()) {
@@ -750,7 +754,7 @@ export function useWebRTCCall({
       }
       audioEnabledRef.current = false;
       setAudioEnabled(false);
-      setCallNotice("El anfitrión silenció tu micrófono.");
+      if (avisar) avisarAccionAnfitrion("El anfitrión silenció tu micrófono.");
       if (socket.connected) {
         socket.emit("media:state", {
           roomId,
@@ -760,10 +764,7 @@ export function useWebRTCCall({
       }
     };
 
-    const onVideoDisabledByHost = async (data: { roomId?: string; targetUid?: string; uid?: string }) => {
-      if (data.roomId && data.roomId !== roomId) return;
-      const target = data.targetUid ?? data.uid;
-      if (target && target !== currentUidRef.current) return;
+    const apagarCamaraPorAnfitrion = async (avisar: boolean) => {
       const stream = localStreamRef.current;
       if (stream) {
         for (const track of stream.getVideoTracks()) {
@@ -783,7 +784,7 @@ export function useWebRTCCall({
       videoEnabledRef.current = false;
       setVideoEnabled(false);
       setHasVideoTrack(false);
-      setCallNotice("El anfitrión desactivó tu cámara.");
+      if (avisar) avisarAccionAnfitrion("El anfitrión desactivó tu cámara.");
       if (socket.connected) {
         socket.emit("media:state", {
           roomId,
@@ -793,28 +794,15 @@ export function useWebRTCCall({
       }
     };
 
-    const onPeerUnmutedByHost = (data: { roomId?: string; targetUid?: string; uid?: string }) => {
+    const onForcedOff = (data: { roomId?: string; medios?: "audio" | "video" | "ambos" }) => {
       if (data.roomId && data.roomId !== roomId) return;
-      const target = data.targetUid ?? data.uid;
-      if (target && target !== currentUidRef.current) {
-        setRemotePeers((prev) =>
-          prev.map((p) => (p.uid === target ? { ...p, locallyMutedByHost: false } : p)),
-        );
-        return;
+      const audio = data.medios === "audio" || data.medios === "ambos";
+      const video = data.medios === "video" || data.medios === "ambos";
+      if (audio) apagarMicrofonoPorAnfitrion(!video);
+      if (video) void apagarCamaraPorAnfitrion(!audio);
+      if (audio && video) {
+        avisarAccionAnfitrion("El anfitrión apagó tu micrófono y tu cámara.");
       }
-      setCallNotice("El anfitrión habilitó tu micrófono.");
-    };
-
-    const onVideoEnabledByHost = (data: { roomId?: string; targetUid?: string; uid?: string }) => {
-      if (data.roomId && data.roomId !== roomId) return;
-      const target = data.targetUid ?? data.uid;
-      if (target && target !== currentUidRef.current) {
-        setRemotePeers((prev) =>
-          prev.map((p) => (p.uid === target ? { ...p, locallyVideoDisabledByHost: false } : p)),
-        );
-        return;
-      }
-      setCallNotice("El anfitrión habilitó tu cámara.");
     };
 
     const onRoomMemberMuted = (data: { roomId?: string; targetUid?: string; muted?: boolean }) => {
@@ -822,7 +810,7 @@ export function useWebRTCCall({
       if (!data.targetUid || typeof data.muted !== "boolean") return;
       if (data.targetUid === currentUidRef.current) {
         if (!data.muted) {
-          setCallNotice("El anfitrión habilitó tu micrófono.");
+          avisarAccionAnfitrion("El anfitrión habilitó tu micrófono.");
         }
         return;
       }
@@ -862,10 +850,7 @@ export function useWebRTCCall({
     socket.on("screen:stopped", onScreenStopped);
     socket.on("call:error", onCallError);
     socket.on("call:replaced", onCallReplaced);
-    socket.on("call:peer-muted", onPeerMutedByHost);
-    socket.on("call:peer-unmuted", onPeerUnmutedByHost);
-    socket.on("call:video-disabled", onVideoDisabledByHost);
-    socket.on("call:video-enabled", onVideoEnabledByHost);
+    socket.on("media:forced-off", onForcedOff);
     socket.on("room:member-muted", onRoomMemberMuted);
     socket.on("disconnect", onDisconnect);
     socket.on("room:joined", onRoomJoined);
@@ -881,10 +866,7 @@ export function useWebRTCCall({
       socket.off("screen:stopped", onScreenStopped);
       socket.off("call:error", onCallError);
       socket.off("call:replaced", onCallReplaced);
-      socket.off("call:peer-muted", onPeerMutedByHost);
-      socket.off("call:peer-unmuted", onPeerUnmutedByHost);
-      socket.off("call:video-disabled", onVideoDisabledByHost);
-      socket.off("call:video-enabled", onVideoEnabledByHost);
+      socket.off("media:forced-off", onForcedOff);
       socket.off("room:member-muted", onRoomMemberMuted);
       socket.off("disconnect", onDisconnect);
       socket.off("room:joined", onRoomJoined);
@@ -893,6 +875,7 @@ export function useWebRTCCall({
     roomId,
     socket,
     attachLocalTracks,
+    avisarAccionAnfitrion,
     cleanupCall,
     closeAllPeerConnections,
     closePeerConnection,
@@ -1384,69 +1367,34 @@ export function useWebRTCCall({
     setPinnedUid((prev) => (prev === uid ? null : uid));
   }, []);
 
-  const mutePeer = useCallback(
-    (targetUid: string) => {
+  const apagarMediosDe = useCallback(
+    (targetUid: string, medios: "audio" | "video") => {
       const activeRoomId = roomIdRef.current;
       const socket = socketRef.current;
-      if (activeRoomId && socket?.connected) {
-        socket.emit("call:mute-peer", { roomId: activeRoomId, targetUid });
+      if (!activeRoomId || !socket?.connected) {
+        setCallNotice("No hay conexión con la sala. Inténtalo de nuevo en unos segundos.");
+        return;
       }
-      setRemotePeers((prev) =>
-        prev.map((peer) =>
-          peer.uid === targetUid ? { ...peer, locallyMutedByHost: true } : peer,
-        ),
-      );
+      socket
+        .timeout(8000)
+        .emit(
+          "media:force-off",
+          { roomId: activeRoomId, targetUid, medios },
+          (error: Error | null, respuesta?: { ok?: boolean; message?: string }) => {
+            if (error || respuesta?.ok === false) {
+              setCallNotice(
+                respuesta?.message ||
+                  `No se pudo apagar ${medios === "audio" ? "el micrófono" : "la cámara"}. Inténtalo de nuevo.`,
+              );
+            }
+          },
+        );
     },
     [socketRef],
   );
 
-  const unmutePeer = useCallback(
-    (targetUid: string) => {
-      const activeRoomId = roomIdRef.current;
-      const socket = socketRef.current;
-      if (activeRoomId && socket?.connected) {
-        socket.emit("call:unmute-peer", { roomId: activeRoomId, targetUid });
-      }
-      setRemotePeers((prev) =>
-        prev.map((peer) =>
-          peer.uid === targetUid ? { ...peer, locallyMutedByHost: false } : peer,
-        ),
-      );
-    },
-    [socketRef],
-  );
-
-  const disablePeerVideo = useCallback(
-    (targetUid: string) => {
-      const activeRoomId = roomIdRef.current;
-      const socket = socketRef.current;
-      if (activeRoomId && socket?.connected) {
-        socket.emit("call:disable-video-peer", { roomId: activeRoomId, targetUid });
-      }
-      setRemotePeers((prev) =>
-        prev.map((peer) =>
-          peer.uid === targetUid ? { ...peer, locallyVideoDisabledByHost: true } : peer,
-        ),
-      );
-    },
-    [socketRef],
-  );
-
-  const enablePeerVideo = useCallback(
-    (targetUid: string) => {
-      const activeRoomId = roomIdRef.current;
-      const socket = socketRef.current;
-      if (activeRoomId && socket?.connected) {
-        socket.emit("call:enable-video-peer", { roomId: activeRoomId, targetUid });
-      }
-      setRemotePeers((prev) =>
-        prev.map((peer) =>
-          peer.uid === targetUid ? { ...peer, locallyVideoDisabledByHost: false } : peer,
-        ),
-      );
-    },
-    [socketRef],
-  );
+  const mutePeer = useCallback((targetUid: string) => apagarMediosDe(targetUid, "audio"), [apagarMediosDe]);
+  const disablePeerVideo = useCallback((targetUid: string) => apagarMediosDe(targetUid, "video"), [apagarMediosDe]);
 
   const clearNotice = useCallback(() => {
     setCallNotice(null);
@@ -1464,6 +1412,7 @@ export function useWebRTCCall({
     pinnedUid,
     isPip,
     callNotice,
+    hostEvent,
     audioDevices,
     videoDevices,
     selectedAudioDeviceId,
@@ -1484,9 +1433,7 @@ export function useWebRTCCall({
     selectVideoDevice,
     togglePin,
     mutePeer,
-    unmutePeer,
     disablePeerVideo,
-    enablePeerVideo,
     clearNotice,
   };
 }
