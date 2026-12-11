@@ -1,5 +1,6 @@
 import { MonitorUp, Users } from "lucide-react";
 import BarraControles, { type BarraControlesProps } from "./BarraControles";
+import Marco from "./Marco";
 import ParticipantTile from "./ParticipantTile";
 import type { ParticipanteLlamada } from "./types";
 import VistaPresentacion from "./VistaPresentacion";
@@ -78,7 +79,6 @@ export default function VideoCallStage(props: VideoCallStageProps) {
           presentador={compartiendoPantalla ? null : presentador}
           nombrePresentador={nombrePresentador ?? ""}
           pantallaPropia={compartiendoPantalla ? pantallaPropia : null}
-          estasSolo={totalEnLlamada === 1}
         >
           {participantes.map((participante) => tarjeta(participante, "strip"))}
         </VistaPresentacion>
@@ -90,7 +90,7 @@ export default function VideoCallStage(props: VideoCallStageProps) {
       const faltantes = otrosParticipantes.length - visibles.length;
       return (
         <div className="flex min-h-0 flex-1 flex-col gap-2.5 px-3 pb-16 pt-1 sm:px-4">
-          <div className="min-h-0 flex-1">{tarjeta(destacado, "main")}</div>
+          <Marco className="min-h-0 flex-1">{tarjeta(destacado, "main")}</Marco>
           <div className="grid shrink-0 grid-cols-3 gap-2.5">
             {visibles.map((participante) => tarjeta(participante, "strip"))}
             {faltantes > 0 && botonVerMas(faltantes)}
@@ -109,8 +109,12 @@ export default function VideoCallStage(props: VideoCallStageProps) {
           : "grid-cols-2 grid-rows-2";
     return (
       <div className={`grid min-h-0 flex-1 gap-2.5 px-3 pb-16 pt-1 sm:px-4 ${rejilla}`}>
-        {visibles.map((participante) => tarjeta(participante, participantes.length === 1 ? "main" : "grid"))}
-        {faltantes > 0 && botonVerMas(faltantes)}
+        {visibles.map((participante) => (
+          <Marco key={participante.uid}>
+            {tarjeta(participante, participantes.length === 1 ? "main" : "grid")}
+          </Marco>
+        ))}
+        {faltantes > 0 && <Marco>{botonVerMas(faltantes)}</Marco>}
       </div>
     );
   }
@@ -118,7 +122,7 @@ export default function VideoCallStage(props: VideoCallStageProps) {
   return (
     <section
       aria-label="Escenario de videollamada"
-      className="relative flex min-h-[380px] min-w-0 flex-1 flex-col rounded-2xl border border-slate-200/90 bg-slate-100/70 bg-[radial-gradient(#cbd5e1_0.85px,transparent_0.85px)] bg-[size:20px_20px] lg:min-h-0"
+      className="relative flex min-h-[380px] min-w-0 flex-1 flex-col rounded-2xl border border-slate-200/90 bg-slate-100 lg:min-h-0"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 sm:p-3">
         <div className="inline-flex min-w-0 items-center gap-2 rounded-full border border-slate-200/80 bg-white/90 px-2.5 py-1 text-[11px] font-medium text-slate-600">
@@ -126,9 +130,6 @@ export default function VideoCallStage(props: VideoCallStageProps) {
           <span>{totalEnLlamada} en llamada</span>
           {pantallaCompleta && (
             <span className="max-w-[140px] truncate font-semibold text-slate-800">· {nombreSala}</span>
-          )}
-          {totalEnLlamada === 1 && !hayPresentacion && (
-            <span className="truncate">· Aún no hay nadie más</span>
           )}
         </div>
 
