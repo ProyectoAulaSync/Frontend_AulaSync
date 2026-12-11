@@ -1,4 +1,5 @@
-import { BookOpen, LogOut, UserRound, Users, Video } from "lucide-react";
+import { BookOpen, LogOut, PanelLeftClose, PanelLeftOpen, UserRound, Users, Video } from "lucide-react";
+import { useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import Avatar from "./Avatar";
 import { useAuth } from "../hooks/useAuth";
@@ -13,10 +14,24 @@ const enlaceMovil = ({ isActive }: { isActive: boolean }) =>
     isActive ? "text-primary underline" : "text-text-muted"
   }`;
 
-const enlaceLateral = ({ isActive }: { isActive: boolean }) =>
-  `flex min-h-12 items-center gap-3 rounded-lg px-3 font-heading font-semibold no-underline transition-colors ${
-    isActive ? "bg-primary-tint text-primary" : "text-text-muted hover:bg-surface-alt hover:text-ink"
-  }`;
+const enlaceLateral = (contraido: boolean) =>
+  ({ isActive }: { isActive: boolean }) =>
+    `flex min-h-12 items-center gap-3 rounded-lg font-heading font-semibold no-underline transition-colors ${
+      contraido ? "justify-center" : "px-3"
+    } ${isActive ? "bg-primary-tint text-primary" : "text-text-muted hover:bg-surface-alt hover:text-ink"}`;
+
+const BOTON_ICONO =
+  "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-surface-alt hover:text-ink";
+
+const CLAVE_MENU = "aulasync:menu-contraido";
+
+function leerMenuContraido(): boolean {
+  try {
+    return localStorage.getItem(CLAVE_MENU) === "1";
+  } catch {
+    return false;
+  }
+}
 
 export default function Layout() {
   const { estado, perfil } = useAuth();
@@ -27,6 +42,18 @@ export default function Layout() {
   const esVistaSala = location.pathname.startsWith("/salas/") && location.pathname !== "/salas/nueva";
   const conSesion = estado === "con-sesion" && perfil !== null;
   const perfilCompleto = conSesion && perfil.profileComplete;
+  const [menuContraido, setMenuContraido] = useState(leerMenuContraido);
+  const textoAlternar = menuContraido ? "Expandir menú" : "Contraer menú";
+
+  function alternarMenu() {
+    const siguiente = !menuContraido;
+    setMenuContraido(siguiente);
+    try {
+      localStorage.setItem(CLAVE_MENU, siguiente ? "1" : "0");
+    } catch {
+      // Sin almacenamiento, la preferencia solo dura esta visita.
+    }
+  }
 
   function salir() {
     if (inCall || isJoining) {
@@ -65,48 +92,84 @@ export default function Layout() {
           </header>
         )}
 
-        <aside className="fixed inset-y-0 left-0 z-30 hidden w-80 flex-col border-r border-border-decor bg-white px-5 py-6 md:flex">
-          <Link to="/panel" className="flex min-h-12 items-center gap-3 font-heading text-xl font-bold text-ink no-underline">
-            <BookOpen aria-hidden="true" className="h-7 w-7 text-primary" />
-            AulaSync
-          </Link>
+        <aside
+          className={`fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-border-decor bg-white py-4 transition-[width] md:flex ${
+            menuContraido ? "w-20 px-3" : "w-64 px-4"
+          }`}
+        >
+          {/* Contraído, el botón va debajo del logo para no montarse sobre él. */}
+          <div className={`flex items-center gap-2 ${menuContraido ? "flex-col" : "justify-between"}`}>
+            <Link
+              to="/panel"
+              aria-label="AulaSync"
+              className="flex min-h-11 min-w-0 items-center gap-2.5 font-heading text-xl font-bold text-ink no-underline"
+            >
+              <BookOpen aria-hidden="true" className="h-7 w-7 shrink-0 text-primary" />
+              {!menuContraido && <span>AulaSync</span>}
+            </Link>
+            <button
+              type="button"
+              onClick={alternarMenu}
+              aria-label={textoAlternar}
+              aria-expanded={!menuContraido}
+              title={textoAlternar}
+              className={BOTON_ICONO}
+            >
+              {menuContraido ? (
+                <PanelLeftOpen aria-hidden="true" className="h-5 w-5" />
+              ) : (
+                <PanelLeftClose aria-hidden="true" className="h-5 w-5" />
+              )}
+            </button>
+          </div>
 
-          <nav aria-label="Menú principal" className="mt-10">
-            <p className="mb-3 px-3 text-xs font-bold tracking-wider text-text-muted">MENÚ PRINCIPAL</p>
+          <nav aria-label="Menú principal" className="mt-6">
+            {!menuContraido && (
+              <p className="mb-3 px-3 text-xs font-bold tracking-wider text-text-muted">MENÚ PRINCIPAL</p>
+            )}
             <ul className="space-y-1">
               <li>
-                <NavLink to="/panel" className={enlaceLateral}>
-                  <Video aria-hidden="true" className="h-5 w-5" />
-                  Mis salas
+                <NavLink to="/panel" className={enlaceLateral(menuContraido)} aria-label="Mis salas" title={menuContraido ? "Mis salas" : undefined}>
+                  <Video aria-hidden="true" className="h-5 w-5 shrink-0" />
+                  {!menuContraido && "Mis salas"}
                 </NavLink>
               </li>
               <li>
-                <NavLink to="/perfil" className={enlaceLateral}>
-                  <UserRound aria-hidden="true" className="h-5 w-5" />
-                  Mi perfil
+                <NavLink to="/perfil" className={enlaceLateral(menuContraido)} aria-label="Mi perfil" title={menuContraido ? "Mi perfil" : undefined}>
+                  <UserRound aria-hidden="true" className="h-5 w-5 shrink-0" />
+                  {!menuContraido && "Mi perfil"}
                 </NavLink>
               </li>
             </ul>
           </nav>
 
-          <div className="mt-auto space-y-4 border-t border-border-decor pt-5">
-            <NavLink to="/perfil" className="flex min-h-14 items-center gap-3 rounded-lg p-2 text-ink no-underline hover:bg-surface-alt">
-              <Avatar avatar={perfil.avatar} nombres={perfil.nombres} apellidos={perfil.apellidos} tamano={44} />
-              <span className="min-w-0">
-                <span className="block truncate font-heading font-semibold">{perfil.nombres} {perfil.apellidos}</span>
-                <span className="block truncate text-sm text-text-muted">@{perfil.username}</span>
-              </span>
+          <div className={`mt-auto flex items-center gap-1 border-t border-border-decor pt-4 ${menuContraido ? "flex-col" : ""}`}>
+            <NavLink
+              to="/perfil"
+              aria-label={`Ver mi perfil: ${perfil.nombres} ${perfil.apellidos}`}
+              title={`${perfil.nombres} ${perfil.apellidos}`}
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg p-1 text-ink no-underline hover:bg-surface-alt"
+            >
+              <Avatar avatar={perfil.avatar} nombres={perfil.nombres} apellidos={perfil.apellidos} tamano={40} />
+              {!menuContraido && (
+                <span className="min-w-0">
+                  <span className="block truncate font-heading text-sm font-semibold">{perfil.nombres} {perfil.apellidos}</span>
+                  <span className="block truncate text-xs text-text-muted">@{perfil.username}</span>
+                </span>
+              )}
             </NavLink>
-            <Boton variante="neutral" ancho onClick={salir} icono={<LogOut aria-hidden="true" className="h-4 w-4" />}>
-              Cerrar sesión
-            </Boton>
+            <button type="button" onClick={salir} aria-label="Cerrar sesión" title="Cerrar sesión" className={BOTON_ICONO}>
+              <LogOut aria-hidden="true" className="h-5 w-5" />
+            </button>
           </div>
         </aside>
 
         <main
           id="contenido"
           tabIndex={-1}
-          className={esVistaSala ? "h-screen overflow-hidden md:ml-80" : "min-h-screen pb-24 md:ml-80 md:pb-0"}
+          className={`${esVistaSala ? "h-screen overflow-hidden" : "min-h-screen pb-24 md:pb-0"} ${
+            menuContraido ? "md:ml-20" : "md:ml-64"
+          }`}
         >
           <Outlet />
         </main>

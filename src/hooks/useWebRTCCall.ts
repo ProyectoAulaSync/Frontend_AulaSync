@@ -62,6 +62,15 @@ function stopMediaStream(stream: MediaStream | null) {
   }
 }
 
+/** Se pide la cámara en 16:9 para que llene las tarjetas sin recortes. */
+function restriccionVideo(deviceId: string): MediaTrackConstraints {
+  return {
+    width: { ideal: 1280 },
+    height: { ideal: 720 },
+    ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+  };
+}
+
 function getTransceiverByKind(
   pc: RTCPeerConnection,
   kind: "audio" | "video",
@@ -109,6 +118,9 @@ export function useWebRTCCall({
 
   const screenTrackRef = useRef<MediaStreamTrack | null>(null);
   const startingScreenShareRef = useRef(false);
+  const screenAudioTrackRef = useRef<MediaStreamTrack | null>(null);
+  /** Mezcla de micrófono y audio de la pantalla mientras se presenta con sonido. */
+  const audioMixRef = useRef<{ context: AudioContext; track: MediaStreamTrack } | null>(null);
   const inCallRef = useRef(false);
   const audioEnabledRef = useRef(false);
   const videoEnabledRef = useRef(false);
@@ -248,6 +260,10 @@ export function useWebRTCCall({
         screenTrackRef.current = null;
       }
       startingScreenShareRef.current = false;
+      screenAudioTrackRef.current?.stop();
+      screenAudioTrackRef.current = null;
+      void audioMixRef.current?.context.close();
+      audioMixRef.current = null;
 
       closeAllPeerConnections();
 
@@ -295,19 +311,57 @@ export function useWebRTCCall({
     }
   }, []);
 
+  const outgoingAudioTrack = useCallback(
+    () =>
+      audioMixRef.current?.track ??
+      screenAudioTrackRef.current ??
+      localStreamRef.current?.getAudioTracks()[0] ??
+      null,
+    [],
+  );
+
+  /** Cada conexión admite una sola pista de audio: al presentar con sonido se mezcla con el micrófono. */
+  const sendOutgoingAudio = useCallback(async () => {
+    void audioMixRef.current?.context.close();
+    audioMixRef.current = null;
+
+    const screenAudio = screenAudioTrackRef.current;
+    const microphone = localStreamRef.current?.getAudioTracks()[0];
+    if (screenAudio && microphone) {
+      const context = new AudioContext();
+      const destination = context.createMediaStreamDestination();
+      for (const source of [microphone, screenAudio]) {
+        context.createMediaStreamSource(new MediaStream([source])).connect(destination);
+      }
+      void context.resume();
+      audioMixRef.current = { context, track: destination.stream.getAudioTracks()[0] };
+    }
+
+    const track = outgoingAudioTrack();
+    for (const pc of peerConnectionsRef.current.values()) {
+      const sender = getTransceiverByKind(pc, "audio")?.sender;
+      if (!sender) continue;
+      try {
+        await sender.replaceTrack(track);
+      } catch (error) {
+        console.warn("[WebRTC] No se pudo cambiar la pista de audio enviada:", error);
+      }
+    }
+  }, [outgoingAudioTrack]);
+
   /** Quien responde usa los transceptores que creó la oferta; si creara otros, sus pistas no se enviarían. */
   const attachLocalTracks = useCallback(async (pc: RTCPeerConnection) => {
     for (const transceiver of pc.getTransceivers()) {
       const stream = localStreamRef.current;
       const track =
         transceiver.receiver.track.kind === "audio"
-          ? (stream?.getAudioTracks()[0] ?? null)
+          ? outgoingAudioTrack()
           : (screenTrackRef.current ?? localVideoTrackRef.current);
       transceiver.direction = "sendrecv";
       await transceiver.sender.replaceTrack(track);
       if (track && stream) transceiver.sender.setStreams?.(stream);
     }
-  }, []);
+  }, [outgoingAudioTrack]);
 
   const createPeerConnection = useCallback(
     (peerUid: string, socket: Socket, activeRoomId: string, isOfferer: boolean): RTCPeerConnection => {
@@ -325,7 +379,7 @@ export function useWebRTCCall({
       if (isOfferer) {
         const stream = localStreamRef.current;
         const streams = stream ? [stream] : [];
-        const audioTrack = stream?.getAudioTracks()[0];
+        const audioTrack = outgoingAudioTrack();
         const videoTrack = screenTrackRef.current ?? localVideoTrackRef.current;
         pc.addTransceiver(audioTrack ?? "audio", { direction: "sendrecv", streams });
         pc.addTransceiver(videoTrack ?? "video", { direction: "sendrecv", streams });
@@ -392,7 +446,7 @@ export function useWebRTCCall({
 
       return pc;
     },
-    [],
+    [outgoingAudioTrack],
   );
 
   const stopScreenShare = useCallback(async () => {
@@ -402,6 +456,9 @@ export function useWebRTCCall({
     track.onended = null;
     track.stop();
     setScreenStream(null);
+    const hadAudio = screenAudioTrackRef.current !== null;
+    screenAudioTrackRef.current?.stop();
+    screenAudioTrackRef.current = null;
 
     const activeRoomId = roomIdRef.current;
     const socket = socketRef.current;
@@ -409,7 +466,8 @@ export function useWebRTCCall({
       socket.emit("screen:stop", { roomId: activeRoomId });
     }
     await sendOutgoingVideo();
-  }, [sendOutgoingVideo]);
+    if (hadAudio) await sendOutgoingAudio();
+  }, [sendOutgoingAudio, sendOutgoingVideo]);
   const stopScreenShareRef = useRef(stopScreenShare);
 
   const emitCallJoin = useCallback(
@@ -896,9 +954,7 @@ export function useWebRTCCall({
               : true
             : false;
           const videoConstraint: boolean | MediaTrackConstraints = wantVideo
-            ? selectedVideoDeviceIdRef.current
-              ? { deviceId: { exact: selectedVideoDeviceIdRef.current } }
-              : true
+            ? restriccionVideo(selectedVideoDeviceIdRef.current)
             : false;
           acquiredStream = await navigator.mediaDevices.getUserMedia({
             audio: audioConstraint,
@@ -991,18 +1047,7 @@ export function useWebRTCCall({
         audioEnabledRef.current = true;
         setAudioEnabled(true);
 
-        for (const pc of peerConnectionsRef.current.values()) {
-          const audioTransceiver = getTransceiverByKind(pc, "audio");
-          if (audioTransceiver?.sender) {
-            try {
-              audioTransceiver.direction = "sendrecv";
-              await audioTransceiver.sender.replaceTrack(newAudioTrack);
-              audioTransceiver.sender.setStreams?.(nextStream);
-            } catch (error) {
-              console.warn("[WebRTC] Error al inyectar pista de audio:", error);
-            }
-          }
-        }
+        await sendOutgoingAudio();
 
         const activeRoomId = roomIdRef.current;
         const socket = socketRef.current;
@@ -1035,7 +1080,7 @@ export function useWebRTCCall({
         video: videoEnabledRef.current,
       });
     }
-  }, [refreshDevices, socketRef]);
+  }, [refreshDevices, sendOutgoingAudio, socketRef]);
 
   const toggleVideo = useCallback(async () => {
     const currentlyEnabled = videoEnabledRef.current;
@@ -1083,10 +1128,9 @@ export function useWebRTCCall({
     }
 
     try {
-      const videoConstraint: boolean | MediaTrackConstraints = selectedVideoDeviceIdRef.current
-        ? { deviceId: { exact: selectedVideoDeviceIdRef.current } }
-        : true;
-      const camStream = await navigator.mediaDevices.getUserMedia({ video: videoConstraint });
+      const camStream = await navigator.mediaDevices.getUserMedia({
+        video: restriccionVideo(selectedVideoDeviceIdRef.current),
+      });
       const newVideoTrack = camStream.getVideoTracks()[0];
       if (!inCallRef.current || !newVideoTrack) {
         stopMediaStream(camStream);
@@ -1184,23 +1228,12 @@ export function useWebRTCCall({
         setLocalStream(nextStream);
         setHasAudioTrack(true);
 
-        for (const pc of peerConnectionsRef.current.values()) {
-          const audioTransceiver = getTransceiverByKind(pc, "audio");
-          if (audioTransceiver?.sender) {
-            try {
-              audioTransceiver.direction = "sendrecv";
-              await audioTransceiver.sender.replaceTrack(newAudioTrack);
-              audioTransceiver.sender.setStreams?.(nextStream);
-            } catch (error) {
-              console.warn("[WebRTC] Error al cambiar pista de audio en peer:", error);
-            }
-          }
-        }
+        await sendOutgoingAudio();
       } catch {
         setCallNotice("No se pudo cambiar al micrófono seleccionado.");
       }
     },
-    [refreshDevices],
+    [refreshDevices, sendOutgoingAudio],
   );
 
   const selectVideoDevice = useCallback(
@@ -1218,7 +1251,7 @@ export function useWebRTCCall({
 
       try {
         const camStream = await navigator.mediaDevices.getUserMedia({
-          video: deviceId ? { deviceId: { exact: deviceId } } : true,
+          video: restriccionVideo(deviceId),
         });
         const newVideoTrack = camStream.getVideoTracks()[0];
         if (!inCallRef.current || !newVideoTrack) {
@@ -1283,12 +1316,17 @@ export function useWebRTCCall({
     setCallNotice(null);
 
     try {
-      let track: MediaStreamTrack | undefined;
+      let display: MediaStream;
       try {
-        // Se excluye esta pestaña del selector: compartirla produciría un efecto de espejo infinito.
-        const opciones = { video: true, audio: false, selfBrowserSurface: "exclude" };
-        const display = await navigator.mediaDevices.getDisplayMedia(opciones);
-        track = display.getVideoTracks()[0];
+        const opciones = {
+          video: true,
+          // El navegador muestra la casilla para compartir el audio.
+          audio: true,
+          // Sin esta pestaña (efecto espejo) ni audio del sistema (devolvería las voces como eco).
+          selfBrowserSurface: "exclude",
+          systemAudio: "exclude",
+        };
+        display = await navigator.mediaDevices.getDisplayMedia(opciones);
       } catch (error) {
         const cancelado = error instanceof DOMException && error.name === "NotAllowedError";
         setCallNotice(
@@ -1298,21 +1336,22 @@ export function useWebRTCCall({
         );
         return;
       }
+      const track = display.getVideoTracks()[0];
 
       const socket = socketRef.current;
       const activeRoomId = roomIdRef.current;
       if (!track || callSessionSeqRef.current !== sessionSeq || !socket?.connected || !activeRoomId) {
-        track?.stop();
+        stopMediaStream(display);
         return;
       }
 
       const result = await emitirInicioPantalla(socket, activeRoomId);
       if (callSessionSeqRef.current !== sessionSeq) {
-        track.stop();
+        stopMediaStream(display);
         return;
       }
       if (!result.ok) {
-        track.stop();
+        stopMediaStream(display);
         setCallNotice(
           result.code === "SCREEN_BUSY"
             ? "Otra persona ya está presentando. Espera a que termine para compartir tu pantalla."
@@ -1322,6 +1361,7 @@ export function useWebRTCCall({
       }
       // La persona pudo detenerla desde el navegador mientras el servidor respondía.
       if (track.readyState === "ended") {
+        stopMediaStream(display);
         socket.emit("screen:stop", { roomId: activeRoomId });
         return;
       }
@@ -1332,11 +1372,13 @@ export function useWebRTCCall({
       setPresenter(null);
       setScreenStream(new MediaStream([track]));
       await sendOutgoingVideo();
+      screenAudioTrackRef.current = display.getAudioTracks()[0] ?? null;
+      if (screenAudioTrackRef.current) await sendOutgoingAudio();
     } finally {
       startingScreenShareRef.current = false;
       setIsStartingScreenShare(false);
     }
-  }, [sendOutgoingVideo]);
+  }, [sendOutgoingAudio, sendOutgoingVideo]);
 
   const togglePin = useCallback((uid: string) => {
     setPinnedUid((prev) => (prev === uid ? null : uid));
