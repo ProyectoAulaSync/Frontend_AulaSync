@@ -1,11 +1,13 @@
-import { MicOff, Pin, VideoOff } from "lucide-react";
+import { Mic, MicOff, Pin, Shield, Video, VideoOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import ParticipantMenu from "./ParticipantMenu";
 import { inicialesDeParticipante, type ParticipanteLlamada } from "./types";
 
 type ParticipantTileProps = {
   participante: ParticipanteLlamada;
-  variante: "main" | "strip" | "modal" | "pip";
+  variante: "main" | "grid" | "strip" | "modal" | "pip";
+  /** Muestra el avatar aunque haya video (su pista está ocupada por la pantalla compartida). */
+  ocultarVideo?: boolean;
   estaFijado: boolean;
   esAnfitrionActual: boolean;
   onTogglePin: (uid: string) => void;
@@ -18,6 +20,7 @@ type ParticipantTileProps = {
 export default function ParticipantTile({
   participante,
   variante,
+  ocultarVideo = false,
   estaFijado,
   esAnfitrionActual,
   onTogglePin,
@@ -60,8 +63,9 @@ export default function ParticipantTile({
       return participante.esLocal ? true : !track.muted;
     }),
   );
-  const mostrarVideo =
-    participante.video && !participante.camaraDesactivadaPorAnfitrion && tienePistaVideoViva;
+  const camaraEncendida = participante.video && !participante.camaraDesactivadaPorAnfitrion;
+  const mostrarVideo = !ocultarVideo && camaraEncendida && tienePistaVideoViva;
+  const esGrande = variante === "main" || variante === "grid";
   const microfonoSilenciado = !participante.audio || participante.silenciadoPorAnfitrion;
 
   useEffect(() => {
@@ -76,23 +80,27 @@ export default function ParticipantTile({
     }
   }, [mostrarVideo, participante.stream]);
 
-  const radioContenedor = variante === "main" ? "rounded-2xl" : variante === "pip" ? "rounded-none" : "rounded-xl";
+  const radioContenedor = esGrande ? "rounded-2xl" : variante === "pip" ? "rounded-none" : "rounded-xl";
   const claseFondo = mostrarVideo
     ? "bg-slate-900"
     : variante === "pip"
       ? "bg-slate-100"
-      : "bg-slate-100 border border-slate-200";
+      : "bg-white/95 border border-slate-200";
   const claseAltura =
     variante === "main"
       ? "h-full w-full min-h-[220px]"
-      : "aspect-video w-full";
+      : variante === "grid"
+        ? "h-full w-full min-h-0"
+        : "aspect-video w-full";
 
   const tamanoAvatar =
     variante === "main"
-      ? "h-20 w-20 text-2xl"
-      : variante === "modal"
-        ? "h-14 w-14 text-base"
-        : "h-11 w-11 text-sm";
+      ? "h-16 w-16 text-xl sm:h-20 sm:w-20 sm:text-2xl"
+      : variante === "grid" || variante === "modal"
+        ? "h-11 w-11 text-sm sm:h-14 sm:w-14 sm:text-base"
+        : variante === "strip"
+          ? "mb-4 h-8 w-8 text-xs"
+          : "h-11 w-11 text-sm";
 
   const etiquetaNombre = participante.esLocal ? `${participante.nombre} (Tú)` : participante.nombre;
 
@@ -112,12 +120,12 @@ export default function ParticipantTile({
         <div className="flex h-full w-full flex-col items-center justify-center px-3 text-center">
           <div
             aria-hidden="true"
-            className={`flex shrink-0 items-center justify-center rounded-full bg-blue-600 font-heading font-semibold text-white ${tamanoAvatar}`}
+            className={`flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-blue-700 font-heading font-semibold text-white shadow-md shadow-blue-600/20 ${tamanoAvatar}`}
           >
             {inicialesDeParticipante(participante.nombre)}
           </div>
-          {variante === "main" && (
-            <p className="mt-3 max-w-full truncate text-base font-semibold text-slate-900">
+          {esGrande && (
+            <p className="mt-2 max-w-full truncate text-sm font-semibold text-slate-800 sm:mt-3">
               {etiquetaNombre}
             </p>
           )}
@@ -131,7 +139,7 @@ export default function ParticipantTile({
 
       {variante !== "pip" && (
         <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1.5">
-          {estaFijado && variante === "main" && (
+          {estaFijado && esGrande && (
             <span
               aria-label="Cámara fijada"
               className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-blue-600 shadow-sm"
@@ -152,30 +160,38 @@ export default function ParticipantTile({
         </div>
       )}
 
-      <div className="absolute bottom-2.5 left-2.5 z-10 flex max-w-[calc(100%-3rem)] flex-wrap items-center gap-1.5 rounded-xl bg-slate-900/80 px-2.5 py-1 text-xs font-medium text-white">
-        <span className="truncate">{etiquetaNombre}</span>
-        {participante.esAnfitrion && (
-          <span className="shrink-0 rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-            Anfitrión
+      <div
+        className={`absolute z-10 flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/95 text-[11px] shadow-sm backdrop-blur-md ${
+          variante === "strip"
+            ? "bottom-1 left-1 max-w-[calc(100%-0.5rem)] px-1.5 py-0.5"
+            : "bottom-2.5 left-2.5 max-w-[calc(100%-1.25rem)] px-2.5 py-1"
+        }`}
+      >
+        <span className="truncate font-semibold text-slate-800">{etiquetaNombre}</span>
+        {participante.esAnfitrion && variante !== "strip" && (
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+            <Shield aria-hidden="true" className="h-2.5 w-2.5" />
+            <span className="sr-only sm:not-sr-only">Anfitrión</span>
           </span>
         )}
-        {microfonoSilenciado && (
-          <MicOff
-            aria-label="Micrófono silenciado"
-            className="h-3.5 w-3.5 shrink-0 text-red-300"
-          />
+        {participante.silenciadoPorAnfitrion && variante !== "strip" && (
+          <span className="truncate text-[10px] text-slate-500">Silenciado por el anfitrión</span>
         )}
-        {participante.silenciadoPorAnfitrion && (
-          <span className="text-[10px] text-slate-200">
-            Silenciado por el anfitrión
-          </span>
-        )}
-        {!mostrarVideo && (
-          <VideoOff
-            aria-label="Cámara apagada"
-            className="h-3.5 w-3.5 shrink-0 text-slate-300"
-          />
-        )}
+        <span aria-hidden="true" className="h-3 w-px shrink-0 bg-slate-200" />
+        <span role="img" aria-label={microfonoSilenciado ? "Micrófono apagado" : "Micrófono encendido"} className="shrink-0">
+          {microfonoSilenciado ? (
+            <MicOff aria-hidden="true" className="h-3.5 w-3.5 text-rose-500" />
+          ) : (
+            <Mic aria-hidden="true" className="h-3.5 w-3.5 text-emerald-600" />
+          )}
+        </span>
+        <span role="img" aria-label={camaraEncendida ? "Cámara encendida" : "Cámara apagada"} className="shrink-0">
+          {camaraEncendida ? (
+            <Video aria-hidden="true" className="h-3.5 w-3.5 text-emerald-600" />
+          ) : (
+            <VideoOff aria-hidden="true" className="h-3.5 w-3.5 text-slate-400" />
+          )}
+        </span>
       </div>
     </div>
   );

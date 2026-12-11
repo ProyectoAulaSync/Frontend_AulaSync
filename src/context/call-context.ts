@@ -1,6 +1,6 @@
 import { createContext } from "react";
 import type { Socket } from "socket.io-client";
-import type { CallPeer } from "../hooks/useWebRTCCall";
+import type { CallPeer, Presenter } from "../hooks/useWebRTCCall";
 
 export type RoomMemberSummary = {
   uid: string;
@@ -35,6 +35,13 @@ export type CallContextValue = {
   isJoining: boolean;
   audioEnabled: boolean;
   videoEnabled: boolean;
+  isSharingScreen: boolean;
+  screenStream: MediaStream | null;
+  isStartingScreenShare: boolean;
+  /** Otra persona que está presentando (null si nadie o si presentas tú). */
+  presenter: Presenter | null;
+  startScreenShare: () => Promise<void>;
+  stopScreenShare: () => Promise<void>;
   hasAudioTrack: boolean;
   hasVideoTrack: boolean;
   localStream: MediaStream | null;
