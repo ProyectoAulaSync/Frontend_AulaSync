@@ -1,4 +1,4 @@
-import { ArrowUpRight, BookOpen, FileText, PanelsTopLeft, Video } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, BookOpen, FileText, PanelsTopLeft, Video } from "lucide-react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 
 const beneficios = [
@@ -72,9 +72,9 @@ export default function LayoutAuth() {
           <nav aria-label="Navegación de autenticación" className="flex min-h-11 items-center justify-between gap-3">
             <Link
               to="/"
-              className="group inline-flex min-h-11 min-w-0 items-center text-base font-semibold text-ink no-underline hover:text-primary hover:no-underline"
+              className="inline-flex min-h-11 min-w-0 items-center gap-2 text-base font-semibold text-ink no-underline hover:text-primary hover:no-underline"
             >
-              <span aria-hidden="true" className="mr-1 text-xl leading-none text-ink group-hover:text-primary">←</span>
+              <ArrowLeft aria-hidden="true" className="h-5 w-5 shrink-0" />
               Volver al inicio
             </Link>
           </nav>
