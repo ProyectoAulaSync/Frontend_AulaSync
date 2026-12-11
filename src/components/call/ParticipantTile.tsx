@@ -85,13 +85,9 @@ export default function ParticipantTile({
     ? "bg-slate-900"
     : variante === "pip"
       ? "bg-slate-100"
-      : "bg-white/95 border border-slate-200";
-  const claseAltura =
-    variante === "main"
-      ? "h-full w-full min-h-[220px]"
-      : variante === "grid"
-        ? "h-full w-full min-h-0"
-        : "aspect-video w-full";
+      : "bg-slate-200 border border-slate-300";
+  // "main" y "grid" llenan el marco 16:9 que define el escenario.
+  const claseAltura = esGrande ? "h-full w-full" : "aspect-video w-full";
 
   const tamanoAvatar =
     variante === "main"
@@ -102,11 +98,17 @@ export default function ParticipantTile({
           ? "mb-4 h-8 w-8 text-xs"
           : "h-11 w-11 text-sm";
 
+  const etiquetaMicrofono = participante.silenciadoPorAnfitrion
+    ? "Micrófono silenciado por el anfitrión"
+    : microfonoSilenciado
+      ? "Micrófono apagado"
+      : "Micrófono encendido";
+  const etiquetaCamara = camaraEncendida ? "Cámara encendida" : "Cámara apagada";
   const etiquetaNombre = participante.esLocal ? `${participante.nombre} (Tú)` : participante.nombre;
 
   return (
     <div
-      className={`relative overflow-hidden ${radioContenedor} ${claseFondo} ${claseAltura}`}
+      className={`@container relative overflow-hidden ${radioContenedor} ${claseFondo} ${claseAltura}`}
     >
       {mostrarVideo ? (
         <video
@@ -114,7 +116,9 @@ export default function ParticipantTile({
           autoPlay
           playsInline
           muted
-          className={`h-full w-full object-cover ${participante.esLocal ? "-scale-x-100" : ""}`}
+          disablePictureInPicture
+          disableRemotePlayback
+          className={`pointer-events-none h-full w-full object-cover ${participante.esLocal ? "-scale-x-100" : ""}`}
         />
       ) : (
         <div className="flex h-full w-full flex-col items-center justify-center px-3 text-center">
@@ -160,32 +164,27 @@ export default function ParticipantTile({
         </div>
       )}
 
-      <div
-        className={`absolute z-10 flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/95 text-[11px] shadow-sm backdrop-blur-md ${
-          variante === "strip"
-            ? "bottom-1 left-1 max-w-[calc(100%-0.5rem)] px-1.5 py-0.5"
-            : "bottom-2.5 left-2.5 max-w-[calc(100%-1.25rem)] px-2.5 py-1"
-        }`}
-      >
-        <span className="truncate font-semibold text-slate-800">{etiquetaNombre}</span>
-        {participante.esAnfitrion && variante !== "strip" && (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+      {/* Etiqueta de participante: misma altura, tipografía y orden en todos los tamaños. */}
+      <div className="absolute bottom-1.5 left-1.5 z-10 flex h-7 max-w-[calc(100%-0.75rem)] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 text-xs shadow-sm">
+        <span className="min-w-0 truncate font-semibold text-slate-800">{etiquetaNombre}</span>
+        {participante.esAnfitrion && (
+          <span
+            title="Anfitrión"
+            className="inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center gap-1 rounded bg-blue-600 px-1 text-[10px] font-semibold text-white"
+          >
             <Shield aria-hidden="true" className="h-2.5 w-2.5" />
-            <span className="sr-only sm:not-sr-only">Anfitrión</span>
+            <span className="sr-only @xs:not-sr-only">Anfitrión</span>
           </span>
         )}
-        {participante.silenciadoPorAnfitrion && variante !== "strip" && (
-          <span className="truncate text-[10px] text-slate-500">Silenciado por el anfitrión</span>
-        )}
-        <span aria-hidden="true" className="h-3 w-px shrink-0 bg-slate-200" />
-        <span role="img" aria-label={microfonoSilenciado ? "Micrófono apagado" : "Micrófono encendido"} className="shrink-0">
+        <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-slate-200" />
+        <span role="img" aria-label={etiquetaMicrofono} title={etiquetaMicrofono} className="shrink-0">
           {microfonoSilenciado ? (
             <MicOff aria-hidden="true" className="h-3.5 w-3.5 text-rose-500" />
           ) : (
             <Mic aria-hidden="true" className="h-3.5 w-3.5 text-emerald-600" />
           )}
         </span>
-        <span role="img" aria-label={camaraEncendida ? "Cámara encendida" : "Cámara apagada"} className="shrink-0">
+        <span role="img" aria-label={etiquetaCamara} title={etiquetaCamara} className="shrink-0">
           {camaraEncendida ? (
             <Video aria-hidden="true" className="h-3.5 w-3.5 text-emerald-600" />
           ) : (
