@@ -19,6 +19,8 @@ import {
 import Boton from "../components/Boton";
 import Campo from "../components/Campo";
 import Cargando from "../components/Cargando";
+import IdSala from "../components/IdSala";
+import BotonControl from "../components/call/BotonControl";
 import ModalBase from "../components/ModalBase";
 import ModalConfirmacion from "../components/ModalConfirmacion";
 import MenuOpciones from "../components/MenuOpciones";
@@ -127,6 +129,8 @@ function emitirSilencio(socket: Socket, roomId: string, targetUid: string, muted
     });
   });
 }
+
+const CHIP = "inline-flex h-5 items-center gap-1 rounded-full px-2 text-[11px] font-semibold";
 
 export default function SalaPage() {
   const { id } = useParams<{ id: string }>();
@@ -790,6 +794,14 @@ export default function SalaPage() {
   const participantePresentador =
     participantesRemotosLlamada.find((participante) => participante.uid === presentadorLlamada?.uid) ?? null;
   const mensajesSinLeer = chatAbierto ? 0 : Math.max(0, mensajes.length - mensajesVistos);
+  function alternarParticipantes() {
+    setMostrarParticipantes((visible) => !visible);
+    setMostrarAjustes(false);
+  }
+  function alternarAjustes() {
+    setMostrarAjustes((visible) => !visible);
+    setMostrarParticipantes(false);
+  }
   function alternarChat() {
     setMensajesVistos(mensajes.length);
     setChatAbierto((abierto) => !abierto);
@@ -798,16 +810,18 @@ export default function SalaPage() {
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-slate-50 px-4 py-4 md:px-8">
       <main className={`mx-auto flex min-h-0 w-full ${mostrarVistaDividida ? "max-w-7xl" : "max-w-6xl"} flex-1 flex-col`}>
-        <header className="mb-4 flex shrink-0 flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="break-words text-2xl font-bold text-primary">{estadoSala.sala.nombre}</h1>
-            <p className="mt-1 text-sm text-text-muted">
-              {materia ?? "Sin materia"} · ID {estadoSala.sala.id}
-            </p>
-            <div className="mt-2 flex items-center gap-2 text-sm text-text-muted" aria-live="polite">
-              <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
-              <span>{participantesUnicos.length} en línea</span>
-            </div>
+        <header className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+            <h1 className="min-w-0 break-words text-xl font-bold text-ink sm:text-2xl">{estadoSala.sala.nombre}</h1>
+            <span
+              aria-live="polite"
+              className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-700"
+            >
+              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-500" />
+              {participantesUnicos.length} en línea
+            </span>
+            <IdSala id={estadoSala.sala.id} />
+            {materia && <span className="text-sm text-text-muted">{materia}</span>}
           </div>
 
           <div ref={menusRef} className="relative flex flex-wrap items-center gap-2">
@@ -825,58 +839,90 @@ export default function SalaPage() {
               </Boton>
             )}
 
-            <button
-              type="button"
-              className="btn btn-neutral"
-              aria-expanded={mostrarParticipantes}
-              aria-controls="menu-participantes"
-              onClick={() => {
-                setMostrarParticipantes((visible) => !visible);
-                setMostrarAjustes(false);
-              }}
-            >
-              <Users aria-hidden="true" className="mr-2 h-4 w-4" />
-              Participantes
-              <span className="ml-2 rounded-full bg-primary-tint px-2 py-0.5 text-xs text-primary">{miembros.length}</span>
-              <ChevronDown aria-hidden="true" className="ml-2 h-4 w-4" />
-            </button>
-
-            {esLaPersonaAnfitriona && (
-              <button
-                type="button"
-                className="btn btn-neutral"
-                aria-expanded={mostrarAjustes}
-                aria-controls="menu-ajustes-sala"
-                onClick={() => {
-                  setMostrarAjustes((visible) => !visible);
-                  setMostrarParticipantes(false);
-                }}
-              >
-                <Settings aria-hidden="true" className="mr-2 h-4 w-4" />
-                Ajustes
-                <ChevronDown aria-hidden="true" className="ml-2 h-4 w-4" />
-              </button>
+            {estaEnLlamadaDeEstaSala ? (
+              <>
+                <BotonControl
+                  etiqueta="Usuarios"
+                  ayuda="abajo"
+                  forma="h-10 gap-1.5 rounded-xl px-2.5"
+                  tono={mostrarParticipantes ? "abierto" : "normal"}
+                  aria-expanded={mostrarParticipantes}
+                  aria-controls="menu-participantes"
+                  onClick={alternarParticipantes}
+                >
+                  <Users aria-hidden="true" className="h-4 w-4" />
+                  <span className="rounded-full bg-primary-tint px-1.5 text-[11px] font-semibold text-primary">{miembros.length}</span>
+                  <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+                </BotonControl>
+                {esLaPersonaAnfitriona && (
+                  <BotonControl
+                    etiqueta="Ajustes de sala"
+                    ayuda="abajo"
+                    forma="h-10 gap-1 rounded-xl px-2.5"
+                    tono={mostrarAjustes ? "abierto" : "normal"}
+                    aria-expanded={mostrarAjustes}
+                    aria-controls="menu-ajustes-sala"
+                    onClick={alternarAjustes}
+                  >
+                    <Settings aria-hidden="true" className="h-4 w-4" />
+                    <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+                  </BotonControl>
+                )}
+                <BotonControl
+                  etiqueta="Salir de la sala"
+                  ayuda="abajoDerecha"
+                  forma="h-10 w-10 rounded-xl"
+                  onClick={() => setMostrarConfirmacionSalida(true)}
+                >
+                  <LogOut aria-hidden="true" className="h-4 w-4" />
+                </BotonControl>
+              </>
+            ) : (
+              <>
+                <Boton
+                  variante="neutral"
+                  aria-expanded={mostrarParticipantes}
+                  aria-controls="menu-participantes"
+                  onClick={alternarParticipantes}
+                  icono={<Users aria-hidden="true" className="h-4 w-4" />}
+                >
+                  Usuarios
+                  <span className="rounded-full bg-primary-tint px-2 py-0.5 text-xs text-primary">{miembros.length}</span>
+                  <ChevronDown aria-hidden="true" className="h-4 w-4" />
+                </Boton>
+                {esLaPersonaAnfitriona && (
+                  <Boton
+                    variante="neutral"
+                    aria-expanded={mostrarAjustes}
+                    aria-controls="menu-ajustes-sala"
+                    onClick={alternarAjustes}
+                    icono={<Settings aria-hidden="true" className="h-4 w-4" />}
+                  >
+                    Ajustes de sala
+                    <ChevronDown aria-hidden="true" className="h-4 w-4" />
+                  </Boton>
+                )}
+                <Boton
+                  variante="neutral"
+                  onClick={() => setMostrarConfirmacionSalida(true)}
+                  icono={<LogOut aria-hidden="true" className="h-4 w-4" />}
+                >
+                  Salir de la sala
+                </Boton>
+              </>
             )}
-
-            <Boton
-              variante="neutral"
-              onClick={() => setMostrarConfirmacionSalida(true)}
-              icono={<LogOut aria-hidden="true" className="h-4 w-4" />}
-            >
-              Salir de la sala
-            </Boton>
 
             {mostrarParticipantes && (
               <section
                 id="menu-participantes"
-                aria-label="Participantes de la sala"
+                aria-label="Usuarios de la sala"
                 className="absolute right-0 top-full z-30 mt-2 max-h-[70vh] w-[min(24rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-border-decor bg-white p-4 shadow-lg"
               >
-                <h2 className="mb-3 text-base font-semibold text-ink">Participantes</h2>
+                <h2 className="mb-3 text-base font-semibold text-ink">Usuarios</h2>
                 {cargandoMiembros ? (
-                  <Cargando texto="Cargando participantes..." />
+                  <Cargando texto="Cargando usuarios…" />
                 ) : miembros.length === 0 ? (
-                  <p className="text-sm text-text-muted">No hay participantes para mostrar.</p>
+                  <p className="text-sm text-text-muted">No hay usuarios para mostrar.</p>
                 ) : (
                   <ul className="space-y-3">
                     {miembros.map((miembro) => {
@@ -892,23 +938,23 @@ export default function SalaPage() {
                           />
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-semibold text-ink">{nombre}</p>
-                            <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
-                              <span>{estaEnLinea ? "En línea" : "Desconectado"}</span>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-text-muted">
+                              <span className="mr-0.5">{estaEnLinea ? "En línea" : "Desconectado"}</span>
                               {miembro.esAnfitrion && (
-                                <span className="rounded-full bg-primary-tint px-2 py-0.5 font-semibold text-primary">
+                                <span className={`${CHIP} bg-primary-tint text-primary`}>
                                   Anfitrión
                                 </span>
                               )}
                               {estaSilenciado && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-600">
-                                  <MessageSquareOff aria-hidden="true" className="h-3.5 w-3.5" />
+                                <span className={`${CHIP} bg-amber-50 text-amber-800`}>
+                                  <MessageSquareOff aria-hidden="true" className="h-3 w-3" />
                                   No puede escribir
                                 </span>
                               )}
                               {estaEnLlamadaDeEstaSala
                                 && (miembro.uid === uidPerfil || llamada.remotePeers.some((peer) => peer.uid === miembro.uid))
                                 && (
-                                  <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-600">
+                                  <span className={`${CHIP} bg-emerald-50 text-emerald-700`}>
                                     En llamada
                                   </span>
                                 )}
