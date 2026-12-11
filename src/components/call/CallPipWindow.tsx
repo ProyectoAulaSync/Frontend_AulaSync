@@ -16,6 +16,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
+import BotonControl from "./BotonControl";
+import PantallaRemota from "./PantallaRemota";
 import ParticipantTile from "./ParticipantTile";
 import type { ParticipanteLlamada } from "./types";
 
@@ -30,6 +32,9 @@ type WindowWithDocumentPip = Window & {
 
 type CallPipWindowProps = {
   destacado: ParticipanteLlamada;
+  presentador: ParticipanteLlamada | null;
+  compartiendoPantalla: boolean;
+  onStopScreenShare: () => void;
   totalEnLlamada: number;
   audioEnabled: boolean;
   videoEnabled: boolean;
@@ -67,6 +72,9 @@ function copyStylesToDocument(sourceDoc: Document, targetDoc: Document) {
 
 export default function CallPipWindow({
   destacado,
+  presentador,
+  compartiendoPantalla,
+  onStopScreenShare,
   totalEnLlamada,
   audioEnabled,
   videoEnabled,
@@ -257,58 +265,72 @@ export default function CallPipWindow({
           </button>
         )}
 
-        <ParticipantTile
-          participante={destacado}
-          variante="pip"
-          estaFijado={pinnedUid === destacado.uid}
-          esAnfitrionActual={esAnfitrionActual}
-          onTogglePin={onTogglePin}
-          onMutePeer={onMutePeer}
-          onUnmutePeer={onUnmutePeer}
-          onDisableVideoPeer={onDisableVideoPeer}
-          onEnableVideoPeer={onEnableVideoPeer}
-        />
+        {presentador ? (
+          <div className="aspect-video w-full">
+            <PantallaRemota key={presentador.uid} stream={presentador.stream} nombre={presentador.nombre} compacta />
+          </div>
+        ) : (
+          <ParticipantTile
+            participante={destacado}
+            variante="pip"
+            estaFijado={pinnedUid === destacado.uid}
+            esAnfitrionActual={esAnfitrionActual}
+            onTogglePin={onTogglePin}
+            onMutePeer={onMutePeer}
+            onUnmutePeer={onUnmutePeer}
+            onDisableVideoPeer={onDisableVideoPeer}
+            onEnableVideoPeer={onEnableVideoPeer}
+          />
+        )}
+
+        {(presentador || compartiendoPantalla) && (
+          <div className="absolute bottom-2 left-1/2 z-20 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full bg-blue-600 px-3 py-1 text-[11px] font-semibold text-white">
+            <span className="truncate">
+              {compartiendoPantalla ? "Estás presentando" : `${presentador?.nombre} está presentando`}
+            </span>
+            {compartiendoPantalla && (
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={onStopScreenShare}
+                className="rounded bg-white/20 px-1.5 py-0.5 text-[10px] hover:bg-white/30"
+              >
+                Detener
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="flex shrink-0 items-center justify-between gap-1.5 border-t border-slate-200 bg-white px-3 py-2">
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
+          <BotonControl
+            etiqueta={audioEnabled ? "Apagar micrófono" : "Prender micrófono"}
+            tono={audioEnabled ? "encendido" : "apagado"}
+            forma="h-9 w-9 rounded-xl"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={onToggleAudio}
-            aria-pressed={audioEnabled}
-            aria-label={audioEnabled ? "Silenciar micrófono" : "Activar micrófono"}
-            className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${
-              audioEnabled
-                ? "border-slate-200 bg-slate-100 text-slate-900 hover:bg-slate-200"
-                : "border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
-            }`}
           >
             {audioEnabled ? (
               <Mic aria-hidden="true" className="h-4 w-4" />
             ) : (
               <MicOff aria-hidden="true" className="h-4 w-4" />
             )}
-          </button>
+          </BotonControl>
 
-          <button
-            type="button"
+          <BotonControl
+            etiqueta={videoEnabled ? "Apagar cámara" : "Prender cámara"}
+            tono={videoEnabled ? "encendido" : "apagado"}
+            forma="h-9 w-9 rounded-xl"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={onToggleVideo}
-            aria-pressed={videoEnabled}
-            aria-label={videoEnabled ? "Apagar cámara" : "Encender cámara"}
-            className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${
-              videoEnabled
-                ? "border-slate-200 bg-slate-100 text-slate-900 hover:bg-slate-200"
-                : "border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
-            }`}
           >
             {videoEnabled ? (
               <Video aria-hidden="true" className="h-4 w-4" />
             ) : (
               <VideoOff aria-hidden="true" className="h-4 w-4" />
             )}
-          </button>
+          </BotonControl>
 
           <button
             type="button"

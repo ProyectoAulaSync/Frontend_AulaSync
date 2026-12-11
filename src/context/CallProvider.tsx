@@ -254,6 +254,12 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       isJoining: llamada.isJoining,
       audioEnabled: llamada.audioEnabled,
       videoEnabled: llamada.videoEnabled,
+      isSharingScreen: llamada.isSharingScreen,
+      screenStream: llamada.screenStream,
+      isStartingScreenShare: llamada.isStartingScreenShare,
+      presenter: llamada.presenter,
+      startScreenShare: llamada.startScreenShare,
+      stopScreenShare: llamada.stopScreenShare,
       hasAudioTrack: llamada.hasAudioTrack,
       hasVideoTrack: llamada.hasVideoTrack,
       localStream: llamada.localStream,
@@ -315,6 +321,12 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       llamada.unmutePeer,
       llamada.videoDevices,
       llamada.videoEnabled,
+      llamada.isSharingScreen,
+      llamada.screenStream,
+      llamada.isStartingScreenShare,
+      llamada.presenter,
+      llamada.startScreenShare,
+      llamada.stopScreenShare,
       syncRoomMeta,
     ],
   );
@@ -328,6 +340,9 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       {mostrarPipGlobal && (
         <CallPipWindow
           destacado={participanteDestacado}
+          presentador={participantes.find((p) => p.uid === llamada.presenter?.uid) ?? null}
+          compartiendoPantalla={llamada.isSharingScreen}
+          onStopScreenShare={() => void llamada.stopScreenShare()}
           totalEnLlamada={participantes.length}
           audioEnabled={llamada.audioEnabled}
           videoEnabled={llamada.videoEnabled}
