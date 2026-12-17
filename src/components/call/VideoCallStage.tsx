@@ -1,4 +1,4 @@
-import { MonitorUp, Users } from "lucide-react";
+import { Maximize2, Minimize2, MonitorUp, Users } from "lucide-react";
 import BarraControles, { type BarraControlesProps } from "./BarraControles";
 import Marco from "./Marco";
 import ParticipantTile from "./ParticipantTile";
@@ -75,6 +75,7 @@ export default function VideoCallStage(props: VideoCallStageProps) {
           presentador={compartiendoPantalla ? null : presentador}
           nombrePresentador={nombrePresentador ?? ""}
           pantallaPropia={compartiendoPantalla ? pantallaPropia : null}
+          totalEnLlamada={totalEnLlamada}
         >
           {participantes.map((participante) => tarjeta(participante, "strip"))}
         </VistaPresentacion>
@@ -129,7 +130,20 @@ export default function VideoCallStage(props: VideoCallStageProps) {
           )}
         </div>
 
-        <div role="status" aria-live="polite" className="min-w-0">
+        <button
+          type="button"
+          onClick={props.onTogglePantallaCompleta}
+          className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 lg:hidden"
+        >
+          {pantallaCompleta ? (
+            <Minimize2 aria-hidden="true" className="h-4 w-4" />
+          ) : (
+            <Maximize2 aria-hidden="true" className="h-4 w-4" />
+          )}
+          {pantallaCompleta ? "Volver a vista vertical" : "Pantalla completa"}
+        </button>
+
+        <div role="status" aria-live="polite" className="hidden min-w-0 lg:block">
           {hayPresentacion && (
             <div className="inline-flex max-w-full items-center gap-2 rounded-full bg-blue-600 px-3 py-1 text-[11px] font-semibold text-white">
               <MonitorUp aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />

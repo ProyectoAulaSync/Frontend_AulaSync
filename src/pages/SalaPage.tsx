@@ -754,6 +754,12 @@ export default function SalaPage() {
   const estaEnLlamadaDeEstaSala = Boolean(
     idSalaCargada && llamada.activeRoomId === idSalaCargada && llamada.inCall,
   );
+  const reconexionLlamadaPendiente = Boolean(
+    idSalaCargada &&
+    llamada.activeRoomId === idSalaCargada &&
+    socketActivo &&
+    !socketConectado,
+  );
   const estaUniendoseAEstaSala = Boolean(
     idSalaCargada && llamada.activeRoomId === idSalaCargada && llamada.isJoining,
   );
@@ -1052,6 +1058,37 @@ export default function SalaPage() {
             </div>
           )}
         </div>
+
+        {reconexionLlamadaPendiente && (
+          <section
+            aria-labelledby="reconexion-llamada-titulo"
+            aria-live="polite"
+            className="mx-3 mb-2 shrink-0 rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950 lg:hidden"
+          >
+            <p role="status" className="text-xs font-medium">
+              Se interrumpió la conexión – Estamos intentando restablecer la llamada.
+            </p>
+            <h2 id="reconexion-llamada-titulo" className="mt-2 text-sm font-semibold">
+              Reintentando conexión…
+            </h2>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <Boton
+                variante="primary"
+                ancho
+                onClick={() => socketRef.current?.connect()}
+              >
+                Reconectar ahora
+              </Boton>
+              <Boton
+                variante="neutral"
+                ancho
+                onClick={() => navigate("/panel")}
+              >
+                Volver a Mis salas
+              </Boton>
+            </div>
+          </section>
+        )}
 
         <div
           className={
