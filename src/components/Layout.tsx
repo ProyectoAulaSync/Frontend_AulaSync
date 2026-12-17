@@ -258,8 +258,16 @@ export default function Layout() {
           <p>© 2026 AulaSync. Todos los derechos reservados.</p>
           <nav aria-label="Información legal y ayuda">
             <ul className="flex flex-wrap gap-x-6 gap-y-2">
-              <li><Link to="/accesibilidad">Accesibilidad</Link></li>
-              <li><Link to="/ayuda">Centro de ayuda</Link></li>
+              <li>
+                <Link to="/accesibilidad" className="inline-flex min-h-11 items-center lg:inline lg:min-h-0">
+                  Accesibilidad
+                </Link>
+              </li>
+              <li>
+                <Link to="/ayuda" className="inline-flex min-h-11 items-center lg:inline lg:min-h-0">
+                  Centro de ayuda
+                </Link>
+              </li>
             </ul>
           </nav>
         </div>
