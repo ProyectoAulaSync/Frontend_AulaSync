@@ -1,10 +1,11 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { BookOpen, Copy, Plus, Users, X } from "lucide-react";
+import { BookOpen, Copy, Plus, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { firebaseAuth } from "../services/firebase";
 import Boton from "../components/Boton";
 import Campo from "../components/Campo";
 import CargandoTarjetas from "../components/CargandoTarjetas";
+import ModalBase from "../components/ModalBase";
 import MenuOpciones from "../components/MenuOpciones";
 import EstadoError from "../components/EstadoError";
 import EstadoVacio from "../components/EstadoVacio";
@@ -269,7 +270,7 @@ export default function PanelPage() {
                         e.stopPropagation();
                         void copiarId(sala.id);
                       }}
-                      className="btn p-0 ml-1 hover:bg-surface-alt"
+                      className="btn min-w-11 p-0 ml-1 hover:bg-surface-alt lg:min-w-0"
                       aria-label="Copiar ID"
                     >
                       <Copy className="h-4 w-4" aria-hidden="true" />
@@ -284,7 +285,7 @@ export default function PanelPage() {
                         setSalaEntrandoNombre(sala.nombre);
                         setMostrarModalEntrarSala(true);
                       }}
-                      className="btn-entrar-sala"
+                      className="btn-entrar-sala min-h-11 lg:min-h-9"
                     >
                       Entrar
                     </button>
@@ -337,7 +338,7 @@ export default function PanelPage() {
                           e.stopPropagation();
                           void copiarId(sala.id);
                         }}
-                        className="btn p-0 ml-1 hover:bg-surface-alt"
+                        className="btn min-w-11 p-0 ml-1 hover:bg-surface-alt lg:min-w-0"
                         aria-label="Copiar ID"
                       >
                         <Copy className="h-4 w-4" aria-hidden="true" />
@@ -352,7 +353,7 @@ export default function PanelPage() {
                           setSalaEntrandoNombre(sala.nombre);
                           setMostrarModalEntrarSala(true);
                         }}
-                        className="btn-entrar-sala"
+                        className="btn-entrar-sala min-h-11 lg:min-h-9"
                       >
                         Entrar
                       </button>
@@ -365,202 +366,204 @@ export default function PanelPage() {
         )}
       </div>
 
-      {/* Modal: Unirse con un ID */}
-      {mostrarModalUnirSala && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-xl p-6 w-full max-w-md shadow-xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold text-ink">Unirse con un ID</h3>
-              <button
-                onClick={() => setMostrarModalUnirSala(false)}
-                className="text-text-muted hover:text-ink"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <p className="mb-6 text-sm text-text-muted">
-              Ingresa el ID de la sala a la que deseas unirte.
-            </p>
-            <Campo
-              id="unir-sala-id"
-              etiqueta="ID de la sala"
-              obligatorio
-              value={idSala}
-              onChange={(e) => {
-                setIdSala(e.target.value.trim());
+      <ModalBase
+        abierto={mostrarModalUnirSala}
+        titulo="Unirse con un ID"
+        descripcion="Ingresa el ID de la sala a la que deseas unirte."
+        claseOverlay="bg-black/40 backdrop-blur-sm"
+        claseTitulo="text-lg font-semibold text-ink"
+        claseDescripcion="mb-6 text-sm text-text-muted"
+        mostrarCerrar
+        cerrarEnTitulo
+        cerrarAlHacerClicFuera={false}
+        pantallaCompletaMovil
+        selectorFocoInicial="#unir-sala-id"
+        onCerrar={() => setMostrarModalUnirSala(false)}
+      >
+        <Campo
+          id="unir-sala-id"
+          etiqueta="ID de la sala"
+          obligatorio
+          value={idSala}
+          onChange={(e) => {
+            setIdSala(e.target.value.trim());
+            setErrorIdSala(false);
+          }}
+          placeholder="Introduce ID aquí"
+          error={errorIdSala ? "Ingresa un ID válido." : null}
+        />
+        <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+          <Boton
+            data-modal-cancel
+            variante="neutral"
+            onClick={() => setMostrarModalUnirSala(false)}
+          >
+            Cancelar
+          </Boton>
+          <Boton
+            variante="primary"
+            disabled={idSala.length === 0 || uniendo}
+            cargando={uniendo}
+            textoCargando="Uniendo…"
+            onClick={async () => {
+              if (idSala.length === 0) {
+                setErrorIdSala(true);
+                return;
+              }
+              setUniendo(true);
+              try {
+                await unirASala(idSala);
                 setErrorIdSala(false);
-              }}
-              placeholder="Introduce ID aquí"
-              error={errorIdSala ? "Ingresa un ID válido." : null}
-            />
-            <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
-              <Boton variante="neutral" onClick={() => setMostrarModalUnirSala(false)}>
-                Cancelar
-              </Boton>
-              <Boton
-                variante="primary"
-                disabled={idSala.length === 0 || uniendo}
-                cargando={uniendo}
-                textoCargando="Uniendo…"
-                onClick={async () => {
-                  if (idSala.length === 0) {
-                    setErrorIdSala(true);
-                    return;
-                  }
-                  setUniendo(true);
-                  try {
-                    await unirASala(idSala);
-                    setErrorIdSala(false);
-                    // Guardar como sala externa para poder unirse de nuevo más tarde
-                    try {
-                      const respuesta = await fetch(
-                        `${import.meta.env.VITE_API_URL ?? ""}/api/rooms/${encodeURIComponent(idSala)}`,
-                        {
-                          headers: {
-                            Authorization: `Bearer ${(await firebaseAuth.currentUser?.getIdToken()) ?? ""}`,
-                          },
-                        }
-                      );
-                      if (respuesta.ok) {
-                        const datos = await respuesta.json();
-                        guardarSalaExterna({
-                          id: datos.id,
-                          nombre: datos.nombre,
-                          anfitrionId: datos.anfitriónId,
-                        });
-                        setSalasExternas(obtenerSalasExternas());
-                      }
-                    } catch {
-                      // Si no se puede obtener el nombre, guardar con el ID como nombre
-                      guardarSalaExterna({
-                        id: idSala,
-                        nombre: idSala,
-                        anfitrionId: idSala,
-                      });
-                      setSalasExternas(obtenerSalasExternas());
+                // Guardar como sala externa para poder unirse de nuevo más tarde
+                try {
+                  const respuesta = await fetch(
+                    `${import.meta.env.VITE_API_URL ?? ""}/api/rooms/${encodeURIComponent(idSala)}`,
+                    {
+                      headers: {
+                        Authorization: `Bearer ${(await firebaseAuth.currentUser?.getIdToken()) ?? ""}`,
+                      },
                     }
-                    navegar(`/salas/${encodeURIComponent(idSala)}`);
-                  } catch {
-                    setErrorIdSala(true);
-                  } finally {
-                    setUniendo(false);
+                  );
+                  if (respuesta.ok) {
+                    const datos = await respuesta.json();
+                    guardarSalaExterna({
+                      id: datos.id,
+                      nombre: datos.nombre,
+                      anfitrionId: datos.anfitriónId,
+                    });
+                    setSalasExternas(obtenerSalasExternas());
                   }
-                }}
-              >
-                Unirme
-              </Boton>
-            </div>
-          </div>
+                } catch {
+                  // Si no se puede obtener el nombre, guardar con el ID como nombre
+                  guardarSalaExterna({
+                    id: idSala,
+                    nombre: idSala,
+                    anfitrionId: idSala,
+                  });
+                  setSalasExternas(obtenerSalasExternas());
+                }
+                navegar(`/salas/${encodeURIComponent(idSala)}`);
+              } catch {
+                setErrorIdSala(true);
+              } finally {
+                setUniendo(false);
+              }
+            }}
+          >
+            Unirme
+          </Boton>
         </div>
-      )}
+      </ModalBase>
 
-      {/* Modal: Editar nombre de sala */}
-      {mostrarModalEditarSala && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-xl p-6 w-full max-w-md shadow-xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold text-ink">Editar sala</h3>
-              <button
-                onClick={() => setMostrarModalEditarSala(false)}
-                className="text-text-muted hover:text-ink"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <p className="mb-6 text-sm text-text-muted">
-              Cambia el nombre y la materia o tema principal de la sala.
-            </p>
-            <Campo
-              id="editar-sala-nombre"
-              etiqueta="Nombre de la sala"
-              obligatorio
-              value={nombreSalaEdit}
-              onChange={(e) => setNombreSalaEdit(e.target.value)}
-              placeholder="Nombre de la sala"
-            />
-            <Campo
-              id="editar-sala-materia"
-              etiqueta="Materia o tema principal"
-              obligatorio={false}
-              value={materiaSalaEdit}
-              onChange={(e) => setMateriaSalaEdit(e.target.value)}
-              placeholder="Ej: Matemáticas, Física, Programación"
-            />
-            <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
-              <Boton variante="neutral" onClick={() => setMostrarModalEditarSala(false)}>
-                Cancelar
-              </Boton>
-              <Boton
-                variante="primary"
-                disabled={!nombreSalaEdit.trim()}
-                onClick={guardarNombreSala}
-              >
-                Guardar cambios
-              </Boton>
-            </div>
-          </div>
+      <ModalBase
+        abierto={mostrarModalEditarSala}
+        titulo="Editar sala"
+        descripcion="Cambia el nombre y la materia o tema principal de la sala."
+        claseOverlay="bg-black/40 backdrop-blur-sm"
+        claseTitulo="text-lg font-semibold text-ink"
+        claseDescripcion="mb-6 text-sm text-text-muted"
+        mostrarCerrar
+        cerrarEnTitulo
+        cerrarAlHacerClicFuera={false}
+        pantallaCompletaMovil
+        selectorFocoInicial="#editar-sala-nombre"
+        onCerrar={() => setMostrarModalEditarSala(false)}
+      >
+        <Campo
+          id="editar-sala-nombre"
+          etiqueta="Nombre de la sala"
+          obligatorio
+          value={nombreSalaEdit}
+          onChange={(e) => setNombreSalaEdit(e.target.value)}
+          placeholder="Nombre de la sala"
+        />
+        <Campo
+          id="editar-sala-materia"
+          etiqueta="Materia o tema principal"
+          obligatorio={false}
+          value={materiaSalaEdit}
+          onChange={(e) => setMateriaSalaEdit(e.target.value)}
+          placeholder="Ej: Matemáticas, Física, Programación"
+        />
+        <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+          <Boton
+            data-modal-cancel
+            variante="neutral"
+            onClick={() => setMostrarModalEditarSala(false)}
+          >
+            Cancelar
+          </Boton>
+          <Boton
+            variante="primary"
+            disabled={!nombreSalaEdit.trim()}
+            onClick={guardarNombreSala}
+          >
+            Guardar cambios
+          </Boton>
         </div>
-      )}
+      </ModalBase>
 
-      {/* Modal: Confirmar eliminación de sala */}
-      {mostrarConfirmarEliminar && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-xl p-6 w-full max-w-md shadow-xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold text-ink">Eliminar sala</h3>
-              <button
-                onClick={() => setMostrarConfirmarEliminar(false)}
-                className="text-text-muted hover:text-ink"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <p className="mb-6 text-sm text-text-muted">
-              ¿Estás seguro de que quieres eliminar esta sala? Esta acción no se puede deshacer.
-            </p>
-            <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
-              <Boton variante="neutral" onClick={() => setMostrarConfirmarEliminar(false)}>
-                Cancelar
-              </Boton>
-              <Boton
-                variante="danger"
-                onClick={eliminarSalaConfirmada}
-              >
-                Eliminar sala
-              </Boton>
-            </div>
-          </div>
+      <ModalBase
+        abierto={mostrarConfirmarEliminar}
+        titulo="Eliminar sala"
+        descripcion="¿Estás seguro de que quieres eliminar esta sala? Esta acción no se puede deshacer."
+        claseOverlay="bg-black/40 backdrop-blur-sm"
+        claseTitulo="text-lg font-semibold text-ink"
+        claseDescripcion="mb-6 text-sm text-text-muted"
+        rol="alertdialog"
+        mostrarCerrar
+        cerrarEnTitulo
+        cerrarAlHacerClicFuera={false}
+        pantallaCompletaMovil
+        selectorFocoInicial="[data-modal-cancel]"
+        onCerrar={() => setMostrarConfirmarEliminar(false)}
+      >
+        <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+          <Boton
+            data-modal-cancel
+            variante="neutral"
+            onClick={() => setMostrarConfirmarEliminar(false)}
+          >
+            Cancelar
+          </Boton>
+          <Boton variante="danger" onClick={eliminarSalaConfirmada}>
+            Eliminar sala
+          </Boton>
         </div>
-      )}
+      </ModalBase>
 
-      {/* Modal: Confirmar entrada a sala */}
-      {mostrarModalEntrarSala && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-xl p-6 w-full max-w-md shadow-xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold text-ink">Entrar a la sala</h3>
-              <button
-                onClick={() => setMostrarModalEntrarSala(false)}
-                className="text-text-muted hover:text-ink"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <p className="mb-6 text-sm text-text-muted">
-              Vas a entrar a la sala{" "}
-              <span className="font-semibold text-ink">{salaEntrandoNombre}</span>
-            </p>
-            <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
-              <Boton variante="neutral" onClick={() => setMostrarModalEntrarSala(false)}>
-                Cancelar
-              </Boton>
-              <Boton variante="primary" onClick={confirmarEntrarSala}>
-                Entrar
-              </Boton>
-            </div>
-          </div>
+      <ModalBase
+        abierto={mostrarModalEntrarSala}
+        titulo="Entrar a la sala"
+        descripcion={
+          <>
+            Vas a entrar a la sala{" "}
+            <span className="font-semibold text-ink">{salaEntrandoNombre}</span>
+          </>
+        }
+        claseOverlay="bg-black/40 backdrop-blur-sm"
+        claseTitulo="text-lg font-semibold text-ink"
+        claseDescripcion="mb-6 text-sm text-text-muted"
+        mostrarCerrar
+        cerrarEnTitulo
+        cerrarAlHacerClicFuera={false}
+        pantallaCompletaMovil
+        selectorFocoInicial="[data-modal-cancel]"
+        onCerrar={() => setMostrarModalEntrarSala(false)}
+      >
+        <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+          <Boton
+            data-modal-cancel
+            variante="neutral"
+            onClick={() => setMostrarModalEntrarSala(false)}
+          >
+            Cancelar
+          </Boton>
+          <Boton variante="primary" onClick={confirmarEntrarSala}>
+            Entrar
+          </Boton>
         </div>
-      )}
+      </ModalBase>
     </main>
   );
 }

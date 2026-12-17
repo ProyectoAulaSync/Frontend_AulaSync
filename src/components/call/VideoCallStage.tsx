@@ -1,4 +1,4 @@
-import { MonitorUp, Users } from "lucide-react";
+import { Maximize2, Minimize2, MonitorUp, Users } from "lucide-react";
 import BarraControles, { type BarraControlesProps } from "./BarraControles";
 import Marco from "./Marco";
 import ParticipantTile from "./ParticipantTile";
@@ -75,6 +75,7 @@ export default function VideoCallStage(props: VideoCallStageProps) {
           presentador={compartiendoPantalla ? null : presentador}
           nombrePresentador={nombrePresentador ?? ""}
           pantallaPropia={compartiendoPantalla ? pantallaPropia : null}
+          totalEnLlamada={totalEnLlamada}
         >
           {participantes.map((participante) => tarjeta(participante, "strip"))}
         </VistaPresentacion>
@@ -85,7 +86,7 @@ export default function VideoCallStage(props: VideoCallStageProps) {
       const visibles = otrosParticipantes.length > 3 ? otrosParticipantes.slice(0, 2) : otrosParticipantes;
       const faltantes = otrosParticipantes.length - visibles.length;
       return (
-        <div className="flex min-h-0 flex-1 flex-col gap-2.5 px-3 pb-16 pt-1 sm:px-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-2.5 px-3 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-1 sm:px-4 lg:pb-16">
           <Marco className="min-h-0 flex-1">{tarjeta(destacado, "main")}</Marco>
           <div className="grid shrink-0 grid-cols-3 gap-2.5">
             {visibles.map((participante) => tarjeta(participante, "strip"))}
@@ -104,7 +105,7 @@ export default function VideoCallStage(props: VideoCallStageProps) {
           ? "grid-cols-1 grid-rows-2 sm:grid-cols-2 sm:grid-rows-1"
           : "grid-cols-2 grid-rows-2";
     return (
-      <div className={`grid min-h-0 flex-1 gap-2.5 px-3 pb-16 pt-1 sm:px-4 ${rejilla}`}>
+      <div className={`grid min-h-0 flex-1 gap-2.5 px-3 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-1 sm:px-4 lg:pb-16 ${rejilla}`}>
         {visibles.map((participante) => (
           <Marco key={participante.uid}>
             {tarjeta(participante, participantes.length === 1 ? "main" : "grid")}
@@ -118,7 +119,7 @@ export default function VideoCallStage(props: VideoCallStageProps) {
   return (
     <section
       aria-label="Escenario de videollamada"
-      className="relative flex min-h-[380px] min-w-0 flex-1 flex-col rounded-2xl border border-slate-200/90 bg-slate-100 lg:min-h-0"
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col rounded-2xl border border-slate-200/90 bg-slate-100"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 sm:p-3">
         <div className="inline-flex min-w-0 items-center gap-2 rounded-full border border-slate-200/80 bg-white/90 px-2.5 py-1 text-[11px] font-medium text-slate-600">
@@ -129,7 +130,20 @@ export default function VideoCallStage(props: VideoCallStageProps) {
           )}
         </div>
 
-        <div role="status" aria-live="polite" className="min-w-0">
+        <button
+          type="button"
+          onClick={props.onTogglePantallaCompleta}
+          className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 lg:hidden"
+        >
+          {pantallaCompleta ? (
+            <Minimize2 aria-hidden="true" className="h-4 w-4" />
+          ) : (
+            <Maximize2 aria-hidden="true" className="h-4 w-4" />
+          )}
+          {pantallaCompleta ? "Volver a vista vertical" : "Pantalla completa"}
+        </button>
+
+        <div role="status" aria-live="polite" className="hidden min-w-0 lg:block">
           {hayPresentacion && (
             <div className="inline-flex max-w-full items-center gap-2 rounded-full bg-blue-600 px-3 py-1 text-[11px] font-semibold text-white">
               <MonitorUp aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />

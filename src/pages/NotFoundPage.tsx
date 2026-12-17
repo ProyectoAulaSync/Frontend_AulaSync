@@ -20,11 +20,15 @@ export default function NotFoundPage() {
           <ArrowLeft aria-hidden="true" className="h-5 w-5" />
           Volver al inicio
         </Link>
-        <Link to="/ayuda">Ir a Ayuda</Link>
+        <Link to="/ayuda" className="inline-flex min-h-11 items-center lg:inline lg:min-h-0">
+          Ir a Ayuda
+        </Link>
       </div>
       <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-border-decor pt-6 text-sm text-text-muted">
         <p>¿Buscaba un documento, sala o reserva de estudio específica?</p>
-        <Link to="/panel">Explorar salas de estudio</Link>
+        <Link to="/panel" className="inline-flex min-h-11 items-center lg:inline lg:min-h-0">
+          Explorar salas de estudio
+        </Link>
       </div>
     </div>
   );

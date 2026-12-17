@@ -77,17 +77,18 @@ function ControlDispositivo({
       <BotonControl
         etiqueta={`${encendido ? "Apagar" : "Prender"} ${nombre}`}
         tono={encendido ? "encendido" : "apagado"}
-        forma="h-9 w-9 rounded-l-xl sm:h-10 sm:w-10"
+        forma="h-12 w-14 flex-col gap-1 rounded-xl lg:h-10 lg:w-10 lg:flex-row lg:gap-0 lg:rounded-l-xl"
         onClick={onAlternar}
       >
         <Icono aria-hidden="true" className="h-4 w-4" />
+        <span className="text-[9px] leading-none lg:hidden">{titulo}</span>
       </BotonControl>
       <button
         type="button"
         onClick={onAbrir}
         aria-label={`Seleccionar ${nombre}`}
         aria-expanded={abierto}
-        className={`inline-flex h-9 w-5 items-center justify-center rounded-r-xl border border-l-0 transition-colors sm:h-10 sm:w-6 ${clasesDeTono(encendido ? "normal" : "apagado")}`}
+        className={`hidden h-10 w-6 items-center justify-center rounded-r-xl border border-l-0 transition-colors lg:inline-flex ${clasesDeTono(encendido ? "normal" : "apagado")}`}
       >
         <ChevronUp aria-hidden="true" className={`h-3 w-3 transition-transform ${abierto ? "rotate-180" : ""}`} />
       </button>
@@ -178,7 +179,7 @@ export default function BarraControles(props: BarraControlesProps) {
       ref={barraRef}
       role="toolbar"
       aria-label="Controles de la llamada"
-      className="absolute bottom-3 left-1/2 z-20 flex w-max -translate-x-1/2 items-center gap-1 rounded-2xl border border-slate-200/90 bg-white/95 px-1.5 py-1.5 shadow-lg shadow-slate-900/10 backdrop-blur-md sm:gap-1.5 sm:px-2"
+      className="fixed inset-x-0 bottom-0 z-40 flex w-full items-center justify-around gap-1 rounded-t-2xl border-x-0 border-b-0 border-t border-slate-200/90 bg-white/95 px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] shadow-lg shadow-slate-900/10 backdrop-blur-md lg:absolute lg:bottom-3 lg:left-1/2 lg:right-auto lg:z-20 lg:w-max lg:-translate-x-1/2 lg:justify-start lg:rounded-2xl lg:border lg:px-1.5 lg:py-1.5 sm:gap-1.5 sm:px-2"
     >
       {explicacion && motivoBloqueo && (
         <p
@@ -215,6 +216,7 @@ export default function BarraControles(props: BarraControlesProps) {
       <BotonControl
         etiqueta={motivoBloqueo && !props.compartiendoPantalla ? "No puedes compartir pantalla ahora" : etiquetaPantalla}
         tono={props.compartiendoPantalla ? "compartiendo" : motivoBloqueo ? "noDisponible" : "normal"}
+        forma="h-12 w-14 flex-col gap-1 rounded-xl lg:h-10 lg:w-10 lg:flex-row lg:gap-0"
         aria-disabled={Boolean(motivoBloqueo) && !props.compartiendoPantalla}
         aria-busy={props.iniciandoPantalla || undefined}
         onClick={() => {
@@ -228,11 +230,13 @@ export default function BarraControles(props: BarraControlesProps) {
         ) : (
           <MonitorUp aria-hidden="true" className="h-4 w-4" />
         )}
+        <span className="text-[9px] leading-none lg:hidden">Compartir</span>
       </BotonControl>
 
       <BotonControl
         etiqueta={props.chatAbierto ? "Cerrar chat" : "Abrir chat"}
         tono={props.chatAbierto ? "abierto" : "normal"}
+        forma="h-12 w-14 flex-col gap-1 rounded-xl lg:h-10 lg:w-10 lg:flex-row lg:gap-0"
         aria-expanded={props.chatAbierto}
         onClick={props.onToggleChat}
       >
@@ -243,33 +247,39 @@ export default function BarraControles(props: BarraControlesProps) {
             <span className="sr-only"> mensajes sin leer</span>
           </span>
         )}
+        <span className="text-[9px] leading-none lg:hidden">Chat</span>
       </BotonControl>
 
-      <BotonControl etiqueta="Ventana flotante (PiP)" tono="encendido" onClick={props.onEnterPip}>
-        <PictureInPicture2 aria-hidden="true" className="h-4 w-4" />
-      </BotonControl>
+      <div className="hidden lg:inline-flex">
+        <BotonControl etiqueta="Ventana flotante (PiP)" tono="encendido" onClick={props.onEnterPip}>
+          <PictureInPicture2 aria-hidden="true" className="h-4 w-4" />
+        </BotonControl>
+      </div>
 
-      <BotonControl
-        etiqueta={props.pantallaCompleta ? "Salir de pantalla completa" : "Pantalla completa"}
-        tono={props.pantallaCompleta ? "oscuro" : "normal"}
-        onClick={props.onTogglePantallaCompleta}
-      >
-        {props.pantallaCompleta ? (
-          <Minimize2 aria-hidden="true" className="h-4 w-4" />
-        ) : (
-          <Maximize2 aria-hidden="true" className="h-4 w-4" />
-        )}
-      </BotonControl>
+      <div className="hidden lg:inline-flex">
+        <BotonControl
+          etiqueta={props.pantallaCompleta ? "Salir de pantalla completa" : "Pantalla completa"}
+          tono={props.pantallaCompleta ? "oscuro" : "normal"}
+          onClick={props.onTogglePantallaCompleta}
+        >
+          {props.pantallaCompleta ? (
+            <Minimize2 aria-hidden="true" className="h-4 w-4" />
+          ) : (
+            <Maximize2 aria-hidden="true" className="h-4 w-4" />
+          )}
+        </BotonControl>
+      </div>
 
-      <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-slate-200" />
+      <span aria-hidden="true" className="mx-0.5 hidden h-5 w-px bg-slate-200 lg:inline" />
 
       <BotonControl
         etiqueta="Salir de la llamada"
         tono="colgar"
-        forma="h-9 w-10 rounded-xl sm:h-10 sm:w-11"
+        forma="h-12 w-14 flex-col gap-1 rounded-xl lg:h-10 lg:w-11 lg:flex-row lg:gap-0"
         onClick={props.onLeaveCall}
       >
         <PhoneOff aria-hidden="true" className="h-4 w-4" />
+        <span className="text-[9px] leading-none lg:hidden">Salir</span>
       </BotonControl>
     </div>
   );

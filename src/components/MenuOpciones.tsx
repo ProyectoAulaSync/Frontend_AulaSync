@@ -14,9 +14,10 @@ export default function MenuOpciones({ opciones }: { opciones: OpcionMenu[] }) {
   const [abierto, setAbierto] = useState(false);
   const [posicion, setPosicion] = useState<{ top: number; left: number } | null>(null);
 
-  const cerrar = useCallback(() => {
+  const cerrar = useCallback((restaurarFoco = false) => {
     setAbierto(false);
     setPosicion(null);
+    if (restaurarFoco) btnRef.current?.focus();
   }, []);
 
   const alternar = useCallback((e: React.MouseEvent) => {
@@ -41,7 +42,7 @@ export default function MenuOpciones({ opciones }: { opciones: OpcionMenu[] }) {
       }
     }
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") cerrar();
+      if (event.key === "Escape") cerrar(true);
     }
     document.addEventListener("mousedown", handleClickOutside);
     document.addEventListener("keydown", handleKeyDown);
@@ -56,7 +57,7 @@ export default function MenuOpciones({ opciones }: { opciones: OpcionMenu[] }) {
       <button
         ref={btnRef}
         onClick={alternar}
-        className="btn p-0"
+        className="btn min-w-11 p-0 lg:min-w-0"
         aria-expanded={abierto}
         aria-haspopup="menu"
         aria-label="Más opciones"
@@ -75,9 +76,9 @@ export default function MenuOpciones({ opciones }: { opciones: OpcionMenu[] }) {
               role="menuitem"
               onClick={() => {
                 opcion.onClick();
-                cerrar();
+                cerrar(true);
               }}
-              className="w-full flex items-center gap-2 px-4 py-2 text-sm text-ink hover:bg-surface-alt transition-colors duration-150 ease-out"
+              className="w-full min-h-11 flex items-center gap-2 px-4 py-2 text-sm text-ink hover:bg-surface-alt transition-colors duration-150 ease-out lg:min-h-0"
             >
               {opcion.icono && <span aria-hidden="true" className="shrink-0">{opcion.icono}</span>}
               {opcion.texto}

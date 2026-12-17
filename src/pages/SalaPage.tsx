@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, typ
 import type { Socket } from "socket.io-client";
 import {
   AlertCircle,
+  ArrowLeft,
   ChevronDown,
   LogOut,
   MessageSquare,
@@ -753,6 +754,12 @@ export default function SalaPage() {
   const estaEnLlamadaDeEstaSala = Boolean(
     idSalaCargada && llamada.activeRoomId === idSalaCargada && llamada.inCall,
   );
+  const reconexionLlamadaPendiente = Boolean(
+    idSalaCargada &&
+    llamada.activeRoomId === idSalaCargada &&
+    socketActivo &&
+    !socketConectado,
+  );
   const estaUniendoseAEstaSala = Boolean(
     idSalaCargada && llamada.activeRoomId === idSalaCargada && llamada.isJoining,
   );
@@ -808,11 +815,19 @@ export default function SalaPage() {
   }
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-slate-50 px-4 py-4 md:px-8">
-      <main className={`mx-auto flex min-h-0 w-full ${mostrarVistaDividida ? "max-w-7xl" : "max-w-6xl"} flex-1 flex-col`}>
-        <header className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-            <h1 className="min-w-0 break-words text-xl font-bold text-ink sm:text-2xl">{estadoSala.sala.nombre}</h1>
+    <div className="flex h-dvh flex-col overflow-hidden bg-slate-50 px-0 py-0 lg:h-screen lg:px-8 lg:py-4">
+      <main className={`mx-auto flex min-h-0 w-full ${mostrarVistaDividida ? "max-w-7xl" : "max-w-6xl"} flex-1 flex-col px-3 py-2 lg:px-0 lg:py-0`}>
+        <header className="mb-2 flex shrink-0 flex-col items-stretch gap-2 border-b border-border-decor bg-white px-3 py-2 lg:mb-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:gap-3 lg:border-b-0 lg:bg-transparent lg:px-0 lg:py-0">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-2 lg:flex-initial lg:gap-x-3">
+            <button
+              type="button"
+              onClick={() => navigate("/panel")}
+              aria-label="Volver a Mis salas"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink transition-colors hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 lg:hidden"
+            >
+              <ArrowLeft aria-hidden="true" className="h-5 w-5" />
+            </button>
+            <h1 className="min-w-0 flex-1 truncate text-lg font-bold text-ink sm:text-xl lg:flex-initial lg:break-words lg:text-2xl">{estadoSala.sala.nombre}</h1>
             <span
               aria-live="polite"
               className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-700"
@@ -820,11 +835,11 @@ export default function SalaPage() {
               <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-500" />
               {participantesUnicos.length} en línea
             </span>
-            <IdSala id={estadoSala.sala.id} />
-            {materia && <span className="text-sm text-text-muted">{materia}</span>}
+            <span className="hidden lg:inline-flex"><IdSala id={estadoSala.sala.id} /></span>
+            {materia && <span className="hidden text-sm text-text-muted lg:inline">{materia}</span>}
           </div>
 
-          <div ref={menusRef} className="relative flex flex-wrap items-center gap-2">
+          <div ref={menusRef} className="relative flex w-full flex-wrap items-center justify-end gap-2 lg:w-auto">
             {!estaEnLlamadaDeEstaSala && (
               <Boton
                 variante="primary"
@@ -835,7 +850,7 @@ export default function SalaPage() {
                 onClick={() => setMostrarPreJoinModal(true)}
                 icono={<Video aria-hidden="true" className="h-4 w-4" />}
               >
-                Unirse a llamada
+                <span className="sr-only lg:not-sr-only">Unirse a llamada</span>
               </Boton>
             )}
 
@@ -844,13 +859,14 @@ export default function SalaPage() {
                 <BotonControl
                   etiqueta="Usuarios"
                   ayuda="abajo"
-                  forma="h-10 gap-1.5 rounded-xl px-2.5"
+                  forma="h-11 gap-1.5 rounded-xl px-2.5 lg:h-10"
                   tono={mostrarParticipantes ? "abierto" : "normal"}
                   aria-expanded={mostrarParticipantes}
                   aria-controls="menu-participantes"
                   onClick={alternarParticipantes}
                 >
                   <Users aria-hidden="true" className="h-4 w-4" />
+                  <span className="sr-only lg:not-sr-only">Usuarios</span>
                   <span className="rounded-full bg-primary-tint px-1.5 text-[11px] font-semibold text-primary">{miembros.length}</span>
                   <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
                 </BotonControl>
@@ -858,20 +874,21 @@ export default function SalaPage() {
                   <BotonControl
                     etiqueta="Ajustes de sala"
                     ayuda="abajo"
-                    forma="h-10 gap-1 rounded-xl px-2.5"
+                    forma="h-11 gap-1 rounded-xl px-2.5 lg:h-10"
                     tono={mostrarAjustes ? "abierto" : "normal"}
                     aria-expanded={mostrarAjustes}
                     aria-controls="menu-ajustes-sala"
                     onClick={alternarAjustes}
                   >
                     <Settings aria-hidden="true" className="h-4 w-4" />
+                    <span className="sr-only lg:not-sr-only">Ajustes de sala</span>
                     <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
                   </BotonControl>
                 )}
                 <BotonControl
                   etiqueta="Salir de la sala"
                   ayuda="abajoDerecha"
-                  forma="h-10 w-10 rounded-xl"
+                  forma="h-11 w-11 rounded-xl lg:h-10 lg:w-10"
                   onClick={() => setMostrarConfirmacionSalida(true)}
                 >
                   <LogOut aria-hidden="true" className="h-4 w-4" />
@@ -886,7 +903,7 @@ export default function SalaPage() {
                   onClick={alternarParticipantes}
                   icono={<Users aria-hidden="true" className="h-4 w-4" />}
                 >
-                  Usuarios
+                  <span className="sr-only lg:not-sr-only">Usuarios</span>
                   <span className="rounded-full bg-primary-tint px-2 py-0.5 text-xs text-primary">{miembros.length}</span>
                   <ChevronDown aria-hidden="true" className="h-4 w-4" />
                 </Boton>
@@ -898,7 +915,7 @@ export default function SalaPage() {
                     onClick={alternarAjustes}
                     icono={<Settings aria-hidden="true" className="h-4 w-4" />}
                   >
-                    Ajustes de sala
+                    <span className="sr-only lg:not-sr-only">Ajustes de sala</span>
                     <ChevronDown aria-hidden="true" className="h-4 w-4" />
                   </Boton>
                 )}
@@ -907,7 +924,7 @@ export default function SalaPage() {
                   onClick={() => setMostrarConfirmacionSalida(true)}
                   icono={<LogOut aria-hidden="true" className="h-4 w-4" />}
                 >
-                  Salir de la sala
+                  <span className="sr-only lg:not-sr-only">Salir de la sala</span>
                 </Boton>
               </>
             )}
@@ -916,7 +933,7 @@ export default function SalaPage() {
               <section
                 id="menu-participantes"
                 aria-label="Usuarios de la sala"
-                className="absolute right-0 top-full z-30 mt-2 max-h-[70vh] w-[min(24rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-border-decor bg-white p-4 shadow-lg"
+                className="absolute right-0 top-full z-30 mt-2 max-h-[calc(100dvh-8rem)] w-[min(24rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-border-decor bg-white p-4 shadow-lg lg:max-h-[70vh]"
               >
                 <h2 className="mb-3 text-base font-semibold text-ink">Usuarios</h2>
                 {cargandoMiembros ? (
@@ -931,7 +948,7 @@ export default function SalaPage() {
                       const estaSilenciado = participantesSilenciados.has(miembro.uid);
                       const puedeGestionar = esLaPersonaAnfitriona && !miembro.esAnfitrion && miembro.uid !== uidPerfil;
                       return (
-                        <li key={miembro.uid} className="flex items-center gap-3">
+                        <li key={miembro.uid} className="flex items-center gap-3 rounded-xl bg-slate-50 p-3 lg:bg-transparent lg:p-0">
                           <span
                             aria-label={estaEnLinea ? "En línea" : "Desconectado"}
                             className={`h-2.5 w-2.5 shrink-0 rounded-full ${estaEnLinea ? "bg-emerald-500" : "bg-slate-300"}`}
@@ -1042,13 +1059,44 @@ export default function SalaPage() {
           )}
         </div>
 
+        {reconexionLlamadaPendiente && (
+          <section
+            aria-labelledby="reconexion-llamada-titulo"
+            aria-live="polite"
+            className="mx-3 mb-2 shrink-0 rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950 lg:hidden"
+          >
+            <p role="status" className="text-xs font-medium">
+              Se interrumpió la conexión – Estamos intentando restablecer la llamada.
+            </p>
+            <h2 id="reconexion-llamada-titulo" className="mt-2 text-sm font-semibold">
+              Reintentando conexión…
+            </h2>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <Boton
+                variante="primary"
+                ancho
+                onClick={() => socketRef.current?.connect()}
+              >
+                Reconectar ahora
+              </Boton>
+              <Boton
+                variante="neutral"
+                ancho
+                onClick={() => navigate("/panel")}
+              >
+                Volver a Mis salas
+              </Boton>
+            </div>
+          </section>
+        )}
+
         <div
           className={
             pantallaCompleta
               ? "fixed inset-0 z-50 flex gap-2 bg-slate-50 p-1.5"
               : mostrarVistaDividida
                 ? "relative flex min-h-0 flex-1 gap-3"
-                : "grid min-h-0 flex-1 grid-cols-1 gap-5"
+                : "grid min-h-0 flex-1 grid-cols-1 gap-3 lg:gap-5"
           }
         >
           {mostrarVistaDividida && (
@@ -1107,18 +1155,18 @@ export default function SalaPage() {
                 ? "flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border-decor bg-white shadow-sm"
                 : !chatAbierto
                   ? "hidden"
-                  : `absolute inset-y-2 right-2 z-30 flex w-[calc(100%-1rem)] max-w-[340px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl ${
+                  : `absolute right-2 top-2 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 flex w-[calc(100%-1rem)] max-w-[340px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl lg:bottom-2 ${
                       pantallaCompleta ? "" : "lg:static lg:w-[340px] lg:shrink-0 lg:shadow-sm xl:w-[370px] xl:max-w-none"
                     }`
             }
           >
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-decor px-5 py-4">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-decor px-4 py-3 lg:px-5 lg:py-4">
               <div>
                 <h2 className="font-semibold text-ink">Chat de la sala</h2>
                 <p className="mt-0.5 text-sm text-text-muted">Conversación visible para todos</p>
               </div>
               {errorRealtime && (
-                <p role="status" className="flex items-center gap-2 text-sm text-text-muted">
+                <p role="status" className="flex min-w-0 items-center gap-2 rounded-lg bg-amber-50 px-2 py-1 text-xs text-amber-900 lg:bg-transparent lg:px-0 lg:py-0 lg:text-sm lg:text-text-muted">
                   <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-primary" />
                   <span>{errorRealtime}</span>
                 </p>
@@ -1128,7 +1176,7 @@ export default function SalaPage() {
                   type="button"
                   onClick={alternarChat}
                   aria-label="Cerrar chat"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 lg:h-9 lg:w-9"
                 >
                   <X aria-hidden="true" className="h-4 w-4" />
                 </button>
@@ -1137,7 +1185,7 @@ export default function SalaPage() {
 
             <div
               ref={messagesContainerRef}
-              className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5"
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 lg:p-5"
               role="log"
               aria-live="polite"
               aria-label="Mensajes de la sala"
@@ -1235,15 +1283,19 @@ export default function SalaPage() {
               )}
             </div>
 
-            <div className="shrink-0 border-t border-border-decor p-4 sm:p-5">
+            <div className="shrink-0 border-t border-border-decor p-3 lg:p-5">
               {estaUsuarioActualSilenciado && (
                 <p role="status" aria-live="polite" className="mb-3 flex items-center gap-2 rounded-lg bg-primary-tint px-3 py-2 text-sm text-primary">
                   <MessageSquareOff aria-hidden="true" className="h-4 w-4 shrink-0" />
                   Has sido silenciado, no puedes enviar mensajes.
                 </p>
               )}
-              <form onSubmit={enviarFormulario} className="flex items-end gap-2" aria-label="Enviar mensaje">
-                <div className="flex-1">
+              <form
+                onSubmit={enviarFormulario}
+                className="flex flex-col items-stretch gap-2 lg:flex-row lg:items-end [@media(max-width:1023px)_and_(max-height:450px)]:flex-row [@media(max-width:1023px)_and_(max-height:450px)]:items-end"
+                aria-label="Enviar mensaje"
+              >
+                <div className="w-full flex-1 lg:w-auto">
                   <Campo
                     id="mensaje"
                     etiqueta="Mensaje"
@@ -1257,19 +1309,22 @@ export default function SalaPage() {
                     etiquetaOculta
                   />
                 </div>
-                <Boton
-                  variante="primary"
-                  disabled={
-                    chatActual.tipo !== "activo"
-                    || !socketConectado
-                    || estaUsuarioActualSilenciado
-                    || !textoMensaje.trim()
-                  }
-                  type="submit"
-                  icono={<Send aria-hidden="true" className="h-4 w-4" />}
-                >
-                  Enviar
-                </Boton>
+                <div className="w-full lg:w-auto [@media(max-width:1023px)_and_(max-height:450px)]:w-auto">
+                  <Boton
+                    variante="primary"
+                    ancho
+                    disabled={
+                      chatActual.tipo !== "activo"
+                      || !socketConectado
+                      || estaUsuarioActualSilenciado
+                      || !textoMensaje.trim()
+                    }
+                    type="submit"
+                    icono={<Send aria-hidden="true" className="h-4 w-4" />}
+                  >
+                    Enviar
+                  </Boton>
+                </div>
               </form>
               {!estaUsuarioActualSilenciado && (
                 <p className="mt-2 text-xs text-text-muted">
