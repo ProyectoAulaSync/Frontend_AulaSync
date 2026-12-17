@@ -85,7 +85,7 @@ export default function VideoCallStage(props: VideoCallStageProps) {
       const visibles = otrosParticipantes.length > 3 ? otrosParticipantes.slice(0, 2) : otrosParticipantes;
       const faltantes = otrosParticipantes.length - visibles.length;
       return (
-        <div className="flex min-h-0 flex-1 flex-col gap-2.5 px-3 pb-16 pt-1 sm:px-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-2.5 px-3 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-1 sm:px-4 lg:pb-16">
           <Marco className="min-h-0 flex-1">{tarjeta(destacado, "main")}</Marco>
           <div className="grid shrink-0 grid-cols-3 gap-2.5">
             {visibles.map((participante) => tarjeta(participante, "strip"))}
@@ -104,7 +104,7 @@ export default function VideoCallStage(props: VideoCallStageProps) {
           ? "grid-cols-1 grid-rows-2 sm:grid-cols-2 sm:grid-rows-1"
           : "grid-cols-2 grid-rows-2";
     return (
-      <div className={`grid min-h-0 flex-1 gap-2.5 px-3 pb-16 pt-1 sm:px-4 ${rejilla}`}>
+      <div className={`grid min-h-0 flex-1 gap-2.5 px-3 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-1 sm:px-4 lg:pb-16 ${rejilla}`}>
         {visibles.map((participante) => (
           <Marco key={participante.uid}>
             {tarjeta(participante, participantes.length === 1 ? "main" : "grid")}
@@ -118,7 +118,7 @@ export default function VideoCallStage(props: VideoCallStageProps) {
   return (
     <section
       aria-label="Escenario de videollamada"
-      className="relative flex min-h-[380px] min-w-0 flex-1 flex-col rounded-2xl border border-slate-200/90 bg-slate-100 lg:min-h-0"
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col rounded-2xl border border-slate-200/90 bg-slate-100"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 sm:p-3">
         <div className="inline-flex min-w-0 items-center gap-2 rounded-full border border-slate-200/80 bg-white/90 px-2.5 py-1 text-[11px] font-medium text-slate-600">
