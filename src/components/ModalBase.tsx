@@ -6,7 +6,7 @@ import Boton from "./Boton";
 type Props = {
   abierto: boolean;
   titulo: string;
-  descripcion?: string;
+  descripcion?: ReactNode;
   eyebrow?: string;
   tituloPrimario?: boolean;
   children: ReactNode;
@@ -15,7 +15,12 @@ type Props = {
   rol?: "dialog" | "alertdialog";
   nivelTitulo?: "h1" | "h2";
   ancho?: "max-w-md" | "max-w-xl" | "max-w-3xl";
+  claseOverlay?: string;
+  claseTitulo?: string;
+  claseDescripcion?: string;
   mostrarCerrar?: boolean;
+  cerrarEnTitulo?: boolean;
+  cerrarAlHacerClicFuera?: boolean;
   pantallaCompletaMovil?: boolean;
   selectorFocoInicial?: string;
   onCerrar: () => void;
@@ -33,7 +38,12 @@ export default function ModalBase({
   rol = "dialog",
   nivelTitulo = "h2",
   ancho = "max-w-md",
+  claseOverlay = "bg-ink/50",
+  claseTitulo,
+  claseDescripcion,
   mostrarCerrar = false,
+  cerrarEnTitulo = false,
+  cerrarAlHacerClicFuera = true,
   pantallaCompletaMovil = false,
   selectorFocoInicial,
   onCerrar,
@@ -117,12 +127,26 @@ export default function ModalBase({
     ? "max-sm:min-h-dvh max-sm:max-h-dvh max-sm:max-w-none max-sm:rounded-none max-sm:p-4"
     : "";
   const Titulo = nivelTitulo;
+  const claseTituloFinal = [
+    claseTitulo ?? `${nivelTitulo === "h1" ? "text-2xl" : "text-xl"}${tituloPrimario ? " text-primary" : ""}`,
+    cerrarEnTitulo ? "pr-12" : "",
+  ].filter(Boolean).join(" ");
+  const botonCerrar = mostrarCerrar ? (
+    <Boton
+      variante="neutral"
+      aria-label="Cerrar"
+      data-modal-close
+      onClick={onCerrar}
+      disabled={confirmando}
+      icono={<X aria-hidden="true" className="h-5 w-5" />}
+    />
+  ) : null;
 
   return createPortal(
     <div
-      className={`fixed inset-0 z-[100] flex items-center justify-center bg-ink/50 p-4 ${clasePantallaCompleta}`}
+      className={`fixed inset-0 z-[100] flex items-center justify-center ${claseOverlay} p-4 ${clasePantallaCompleta}`}
       onMouseDown={(evento) => {
-        if (evento.target === evento.currentTarget && !confirmando) onCerrar();
+        if (evento.target === evento.currentTarget && !confirmando && cerrarAlHacerClicFuera) onCerrar();
       }}
     >
       <div
@@ -134,29 +158,29 @@ export default function ModalBase({
         tabIndex={-1}
         className={`relative max-h-[calc(100dvh-2rem)] w-full ${ancho} overflow-y-auto rounded-xl bg-white p-6 shadow-xl ${claseDialogoPantallaCompleta}`}
       >
-        {(eyebrow || mostrarCerrar) && (
-          <div className="mb-1 flex items-start justify-between gap-4">
-            {eyebrow ? <p className="font-heading text-sm font-semibold text-primary">{eyebrow}</p> : <span />}
-            {mostrarCerrar && (
-              <Boton
-                variante="neutral"
-                aria-label="Cerrar"
-                data-modal-close
-                onClick={onCerrar}
-                disabled={confirmando}
-                icono={<X aria-hidden="true" className="h-5 w-5" />}
-              />
+        {cerrarEnTitulo ? (
+          <>
+            {eyebrow && <p className="mb-1 font-heading text-sm font-semibold text-primary">{eyebrow}</p>}
+            <div className="relative mb-4">
+              <Titulo id={`${id}-titulo`} className={claseTituloFinal}>{titulo}</Titulo>
+              {botonCerrar && (
+                <span className="absolute -right-2 top-1/2 -translate-y-1/2">{botonCerrar}</span>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            {(eyebrow || mostrarCerrar) && (
+              <div className="mb-1 flex items-start justify-between gap-4">
+                {eyebrow ? <p className="font-heading text-sm font-semibold text-primary">{eyebrow}</p> : <span />}
+                {botonCerrar}
+              </div>
             )}
-          </div>
+            <Titulo id={`${id}-titulo`} className={claseTituloFinal}>{titulo}</Titulo>
+          </>
         )}
-        <Titulo
-          id={`${id}-titulo`}
-          className={`${nivelTitulo === "h1" ? "text-2xl" : "text-xl"}${tituloPrimario ? " text-primary" : ""}`}
-        >
-          {titulo}
-        </Titulo>
         {descripcion && (
-          <p id={descripcionId} className="mt-2 text-text-muted">
+          <p id={descripcionId} className={claseDescripcion ?? "mt-2 text-text-muted"}>
             {descripcion}
           </p>
         )}

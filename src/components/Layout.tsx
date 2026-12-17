@@ -9,10 +9,10 @@ import { cerrarSesion } from "../services/auth";
 import { desconectar } from "../services/realtime";
 import Boton from "./Boton";
 
-const enlaceMovil = ({ isActive }: { isActive: boolean }) =>
-  `flex min-h-14 flex-col items-center justify-center gap-0.5 font-heading text-sm font-semibold no-underline ${
-    isActive ? "text-primary underline" : "text-text-muted"
-  }`;
+const ENLACES_NAVEGACION = [
+  { to: "/panel", etiqueta: "Mis salas", etiquetaMovil: "Salas", Icono: Users, IconoLateral: Video },
+  { to: "/perfil", etiqueta: "Mi perfil", etiquetaMovil: "Perfil", Icono: UserRound, IconoLateral: UserRound },
+];
 
 const enlaceLateral = (contraido: boolean) =>
   ({ isActive }: { isActive: boolean }) =>
@@ -40,6 +40,7 @@ export default function Layout() {
   const location = useLocation();
   const { mostrarAviso } = useToast();
   const esVistaSala = location.pathname.startsWith("/salas/") && location.pathname !== "/salas/nueva";
+  const esPantallaPrincipal = location.pathname === "/panel" || location.pathname === "/perfil";
   const conSesion = estado === "con-sesion" && perfil !== null;
   const perfilCompleto = conSesion && perfil.profileComplete;
   const [menuContraido, setMenuContraido] = useState(leerMenuContraido);
@@ -81,19 +82,28 @@ export default function Layout() {
         {enlaceSaltar}
 
         {!esVistaSala && (
-          <header className="flex min-h-14 items-center justify-between border-b border-border-decor bg-white px-4 py-2 md:hidden">
+          <header className="flex min-h-14 items-center justify-between border-b border-border-decor bg-white px-4 py-2 lg:hidden">
             <Link to="/panel" className="flex min-h-11 items-center gap-2 font-heading text-lg font-semibold text-ink no-underline">
               <BookOpen aria-hidden="true" className="h-6 w-6 text-primary" />
               AulaSync
             </Link>
-            <Boton variante="neutral" onClick={salir} icono={<LogOut aria-hidden="true" className="h-4 w-4" />}>
-              Cerrar sesión
-            </Boton>
+            <div className="flex min-w-0 items-center gap-2">
+              <NavLink
+                to="/perfil"
+                aria-label={`Ver mi perfil: ${perfil.nombres} ${perfil.apellidos}`}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
+              >
+                <Avatar avatar={perfil.avatar} nombres={perfil.nombres} apellidos={perfil.apellidos} tamano={40} />
+              </NavLink>
+              <Boton variante="neutral" onClick={salir} icono={<LogOut aria-hidden="true" className="h-4 w-4" />}>
+                Cerrar sesión
+              </Boton>
+            </div>
           </header>
         )}
 
         <aside
-          className={`fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-border-decor bg-white py-4 transition-[width] md:flex ${
+          className={`fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-border-decor bg-white py-4 transition-[width] lg:flex ${
             menuContraido ? "w-20 px-3" : "w-64 px-4"
           }`}
         >
@@ -128,18 +138,19 @@ export default function Layout() {
               <p className="mb-3 px-3 text-xs font-bold tracking-wider text-text-muted">MENÚ PRINCIPAL</p>
             )}
             <ul className="space-y-1">
-              <li>
-                <NavLink to="/panel" className={enlaceLateral(menuContraido)} aria-label="Mis salas" title={menuContraido ? "Mis salas" : undefined}>
-                  <Video aria-hidden="true" className="h-5 w-5 shrink-0" />
-                  {!menuContraido && "Mis salas"}
-                </NavLink>
-              </li>
-              <li>
-                <NavLink to="/perfil" className={enlaceLateral(menuContraido)} aria-label="Mi perfil" title={menuContraido ? "Mi perfil" : undefined}>
-                  <UserRound aria-hidden="true" className="h-5 w-5 shrink-0" />
-                  {!menuContraido && "Mi perfil"}
-                </NavLink>
-              </li>
+              {ENLACES_NAVEGACION.map(({ to, etiqueta, IconoLateral }) => (
+                <li key={to}>
+                  <NavLink
+                    to={to}
+                    className={enlaceLateral(menuContraido)}
+                    aria-label={etiqueta}
+                    title={menuContraido ? etiqueta : undefined}
+                  >
+                    <IconoLateral aria-hidden="true" className="h-5 w-5 shrink-0" />
+                    {!menuContraido && etiqueta}
+                  </NavLink>
+                </li>
+              ))}
             </ul>
           </nav>
 
@@ -167,26 +178,36 @@ export default function Layout() {
         <main
           id="contenido"
           tabIndex={-1}
-          className={`${esVistaSala ? "h-screen overflow-hidden" : "min-h-screen pb-24 md:pb-0"} ${
-            menuContraido ? "md:ml-20" : "md:ml-64"
+          className={`${esVistaSala ? "h-screen overflow-hidden" : "min-h-screen"} ${
+            esPantallaPrincipal ? "pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0" : ""
+          } ${
+            menuContraido ? "lg:ml-20" : "lg:ml-64"
           }`}
         >
           <Outlet />
         </main>
 
-        {!esVistaSala && (
+        {esPantallaPrincipal && (
           <nav
             aria-label="Navegación móvil"
-            className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-2 border-t border-border-decor bg-white pb-[env(safe-area-inset-bottom)] shadow-lg md:hidden"
+            className="fixed inset-x-0 bottom-0 z-40 border-t border-border-decor bg-white pb-[env(safe-area-inset-bottom)] shadow-lg lg:hidden"
           >
-            <NavLink to="/panel" className={enlaceMovil}>
-              <Users aria-hidden="true" className="h-5 w-5" />
-              Salas
-            </NavLink>
-            <NavLink to="/perfil" className={enlaceMovil}>
-              <UserRound aria-hidden="true" className="h-5 w-5" />
-              Perfil
-            </NavLink>
+            <div className="grid grid-cols-2 gap-2 p-2">
+              {ENLACES_NAVEGACION.map(({ to, etiquetaMovil, Icono }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  className={({ isActive }) =>
+                    `flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-2 font-heading text-sm font-semibold no-underline transition-colors ${
+                      isActive ? "bg-primary-tint text-primary" : "text-text-muted hover:bg-surface-alt"
+                    }`
+                  }
+                >
+                  <Icono aria-hidden="true" className="h-5 w-5" />
+                  <span>{etiquetaMovil}</span>
+                </NavLink>
+              ))}
+            </div>
           </nav>
         )}
       </div>
@@ -237,8 +258,16 @@ export default function Layout() {
           <p>© 2026 AulaSync. Todos los derechos reservados.</p>
           <nav aria-label="Información legal y ayuda">
             <ul className="flex flex-wrap gap-x-6 gap-y-2">
-              <li><Link to="/accesibilidad">Accesibilidad</Link></li>
-              <li><Link to="/ayuda">Centro de ayuda</Link></li>
+              <li>
+                <Link to="/accesibilidad" className="inline-flex min-h-11 items-center lg:inline lg:min-h-0">
+                  Accesibilidad
+                </Link>
+              </li>
+              <li>
+                <Link to="/ayuda" className="inline-flex min-h-11 items-center lg:inline lg:min-h-0">
+                  Centro de ayuda
+                </Link>
+              </li>
             </ul>
           </nav>
         </div>
