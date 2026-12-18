@@ -182,7 +182,7 @@ function PanelUsuario() {
           <div
             role="group"
             aria-label="Acciones de salas"
-            className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center sm:gap-0"
+            className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center"
           >
             <Boton
               variante="neutral"
