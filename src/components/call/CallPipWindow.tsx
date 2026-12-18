@@ -257,7 +257,9 @@ export default function CallPipWindow({
             onClick={handleOpenExternalPip}
             title="Abrir ventana flotante externa"
             aria-label="Abrir ventana flotante externa"
-            className="absolute right-2.5 top-2.5 z-20 inline-flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-700 shadow-sm transition-colors hover:bg-white hover:text-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className={`absolute right-2.5 top-2.5 z-20 inline-flex items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-700 shadow-sm transition-colors hover:bg-white hover:text-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600 ${
+              isExternal ? "h-7 w-7" : "h-11 w-11 lg:h-7 lg:w-7"
+            }`}
           >
             <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
@@ -293,7 +295,11 @@ export default function CallPipWindow({
                 type="button"
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={onStopScreenShare}
-                className="rounded bg-white/20 px-1.5 py-0.5 text-[10px] hover:bg-white/30"
+                className={
+                  isExternal
+                    ? "rounded bg-white/20 px-1.5 py-0.5 text-[10px] hover:bg-white/30"
+                    : "min-h-11 rounded bg-white/20 px-3 text-xs hover:bg-white/30 lg:min-h-0 lg:px-1.5 lg:py-0.5 lg:text-[10px]"
+                }
               >
                 Detener
               </button>
@@ -307,7 +313,7 @@ export default function CallPipWindow({
           <BotonControl
             etiqueta={audioEnabled ? "Apagar micrófono" : "Prender micrófono"}
             tono={audioEnabled ? "encendido" : "apagado"}
-            forma="h-9 w-9 rounded-xl"
+            forma={isExternal ? "h-9 w-9 rounded-xl" : "h-11 w-11 rounded-xl lg:h-9 lg:w-9"}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={onToggleAudio}
           >
@@ -321,7 +327,7 @@ export default function CallPipWindow({
           <BotonControl
             etiqueta={videoEnabled ? "Apagar cámara" : "Prender cámara"}
             tono={videoEnabled ? "encendido" : "apagado"}
-            forma="h-9 w-9 rounded-xl"
+            forma={isExternal ? "h-9 w-9 rounded-xl" : "h-11 w-11 rounded-xl lg:h-9 lg:w-9"}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={onToggleVideo}
           >
@@ -344,7 +350,9 @@ export default function CallPipWindow({
             }}
             title={isExternal ? "Volver a la pestaña" : "Expandir vista de videollamada"}
             aria-label={isExternal ? "Volver a la pestaña" : "Expandir vista de videollamada"}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition-colors hover:bg-slate-50 hover:text-blue-600"
+            className={`inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition-colors hover:bg-slate-50 hover:text-blue-600 ${
+              isExternal ? "h-9 w-9" : "h-11 w-11 lg:h-9 lg:w-9"
+            }`}
           >
             <Maximize2 aria-hidden="true" className="h-4 w-4" />
           </button>
@@ -360,7 +368,9 @@ export default function CallPipWindow({
             onLeaveCall();
           }}
           aria-label="Salir de la llamada"
-          className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-red-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-red-700"
+          className={`inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-red-700 ${
+            isExternal ? "h-9" : "min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-9"
+          }`}
         >
           <PhoneOff aria-hidden="true" className="h-3.5 w-3.5" />
           <span>Salir</span>
