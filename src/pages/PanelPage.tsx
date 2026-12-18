@@ -148,7 +148,7 @@ export default function PanelPage() {
           </p>
         </div>
         {mostrarCrearSalaArriba && (
-          <>
+          <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-center">
             <Boton
               variante="neutral"
               onClick={() => {
@@ -161,12 +161,12 @@ export default function PanelPage() {
             <Link
               to="/salas/nueva"
               state={{ backgroundLocation: location }}
-              className="btn btn-primary w-full shrink-0 whitespace-nowrap sm:w-auto ml-3 sm:ml-0"
+              className="btn btn-primary w-full shrink-0 whitespace-nowrap sm:w-auto"
             >
               <Plus aria-hidden="true" className="h-5 w-5" />
               Crear sala
             </Link>
-          </>
+          </div>
         )}
       </header>
 
