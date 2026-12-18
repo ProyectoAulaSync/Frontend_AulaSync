@@ -13,6 +13,7 @@ import { useAuth } from "../hooks/useAuth";
 import { useDisponibilidadUsuario } from "../hooks/useDisponibilidadUsuario";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { useToast } from "../hooks/useToast";
+import { limpiarDatosUsuario } from "../lib/almacenamiento";
 import { AVATAR_INICIALES } from "../lib/avatares";
 import {
   validarApellidos,
@@ -226,6 +227,7 @@ export default function PerfilPage() {
       return;
     }
 
+    limpiarDatosUsuario();
     navegar("/");
     setConfirmarEliminacion(false);
     await cerrarSesion().catch(() => undefined);
