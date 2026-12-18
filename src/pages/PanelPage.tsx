@@ -31,7 +31,7 @@ export default function PanelPage() {
   const { perfil } = useAuth();
   const location = useLocation();
   const navegar = useNavigate();
-  const { estado, reintentar } = useSalas();
+  const { estado, reintentar, eliminarSalaLocalmente } = useSalas();
   const { mostrarAviso } = useToast();
   const [mostrarCarga, setMostrarCarga] = useState(false);
   const [mostrarModalUnirSala, setMostrarModalUnirSala] = useState(false);
@@ -43,6 +43,7 @@ export default function PanelPage() {
   const [materiaSalaEdit, setMateriaSalaEdit] = useState("");
   const [mostrarConfirmarEliminar, setMostrarConfirmarEliminar] = useState(false);
   const [salaEliminandoId, setSalaEliminandoId] = useState("");
+  const [eliminandoSala, setEliminandoSala] = useState(false);
   const [mostrarModalEntrarSala, setMostrarModalEntrarSala] = useState(false);
   const [salaEntrandoId, setSalaEntrandoId] = useState("");
   const [salaEntrandoNombre, setSalaEntrandoNombre] = useState("");
@@ -117,13 +118,18 @@ export default function PanelPage() {
   };
 
   const eliminarSalaConfirmada = async () => {
-    if (!salaEliminandoId) return;
+    if (!salaEliminandoId || eliminandoSala) return;
+    setEliminandoSala(true);
     try {
       await eliminarSala(salaEliminandoId);
+      eliminarSalaLocalmente(salaEliminandoId);
       setMostrarConfirmarEliminar(false);
       setSalaEliminandoId("");
+      mostrarAviso("Sala eliminada.");
     } catch {
-      // Error manejado por peticion (ApiError)
+      mostrarAviso("No se pudo eliminar la sala. Inténtalo de nuevo.", "error");
+    } finally {
+      setEliminandoSala(false);
     }
   };
 
@@ -526,7 +532,12 @@ export default function PanelPage() {
           >
             Cancelar
           </Boton>
-          <Boton variante="danger" onClick={eliminarSalaConfirmada}>
+          <Boton
+            variante="danger"
+            cargando={eliminandoSala}
+            textoCargando="Eliminando…"
+            onClick={eliminarSalaConfirmada}
+          >
             Eliminar sala
           </Boton>
         </div>

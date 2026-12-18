@@ -26,5 +26,13 @@ export function useSalas() {
     setIntento((i) => i + 1);
   }, []);
 
-  return { estado, reintentar };
+  const eliminarSalaLocalmente = useCallback((salaId: string) => {
+    setEstado((actual) =>
+      actual.tipo === "listo"
+        ? { ...actual, salas: actual.salas.filter((sala) => sala.id !== salaId) }
+        : actual,
+    );
+  }, []);
+
+  return { estado, reintentar, eliminarSalaLocalmente };
 }
