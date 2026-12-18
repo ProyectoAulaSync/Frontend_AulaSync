@@ -134,6 +134,11 @@ function emitirSilencio(socket: Socket, roomId: string, targetUid: string, muted
 const CHIP = "inline-flex h-5 items-center gap-1 rounded-full px-2 text-[11px] font-semibold";
 
 export default function SalaPage() {
+  const { perfil } = useAuth();
+  return <SalaPageContenido key={perfil?.uid ?? "sin-usuario"} />;
+}
+
+function SalaPageContenido() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { perfil } = useAuth();
@@ -220,11 +225,11 @@ export default function SalaPage() {
 
   const manejarAccesoDenegado = useCallback((roomId: string) => {
     cleanupCallRef.current(false);
-    eliminarSalaExterna(roomId);
+    eliminarSalaExterna(roomId, uidPerfil);
     desconectar();
     mostrarAviso("Ya no tienes acceso a esta sala. Vuelve al panel para continuar.", "error");
     navigate("/panel");
-  }, [mostrarAviso, navigate]);
+  }, [mostrarAviso, navigate, uidPerfil]);
 
   const aplicarEstadoSilencio = useCallback((uid: string, silenciado: boolean) => {
     setParticipantesSilenciados((actuales) => {
@@ -421,7 +426,7 @@ export default function SalaPage() {
     const onSalaEliminada = (datos: { roomId: string }) => {
       if (datos.roomId !== roomId) return;
       cleanupCallRef.current(false);
-      eliminarSalaExterna(roomId);
+      eliminarSalaExterna(roomId, uidPerfil);
       desconectar();
       mostrarAviso("La sala fue cerrada por el anfitrión.", "info");
       navigate("/panel");

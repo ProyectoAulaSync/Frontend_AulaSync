@@ -1,68 +1,63 @@
+import {
+  CLAVES_ALMACENAMIENTO,
+  escribirDatoUsuario,
+  leerDatoUsuario,
+  obtenerUidAlmacenamientoActivo,
+} from "./almacenamiento";
 import type { Sala } from "../types/sala";
 
-const SALAS_EXTERNAS_KEY = "aulasync:salas-externas";
-
 export type SalaExterna = Sala & {
-  unirseEn: string; // ISO timestamp de cuando se unió
+  unirseEn: string;
 };
 
-/**
- * Obtiene la lista de salas externas (a las que el usuario se unió con un ID).
- * No incluye las salas que el usuario creó (esas vienen del backend).
- */
-export function obtenerSalasExternas(): SalaExterna[] {
+function esRegistroSalaExterna(valor: unknown): valor is SalaExterna {
+  if (!valor || typeof valor !== "object") return false;
+  const sala = valor as Partial<SalaExterna>;
+  return (
+    typeof sala.id === "string" &&
+    typeof sala.nombre === "string" &&
+    typeof sala.anfitrionId === "string" &&
+    typeof sala.unirseEn === "string"
+  );
+}
+
+/** Obtiene las salas a las que este usuario se unió con un ID. */
+export function obtenerSalasExternas(uid: string): SalaExterna[] {
+  if (!uid) return [];
   try {
-    const raw = window.localStorage.getItem(SALAS_EXTERNAS_KEY);
+    const raw = leerDatoUsuario(uid, CLAVES_ALMACENAMIENTO.salasExternas);
     if (!raw) return [];
-    const datos = JSON.parse(raw);
-    return Array.isArray(datos) ? datos : [];
+    const datos: unknown = JSON.parse(raw);
+    return Array.isArray(datos) ? datos.filter(esRegistroSalaExterna) : [];
   } catch {
     return [];
   }
 }
 
-/**
- * Guarda una sala en la lista de salas externas si aún no existe.
- */
-export function guardarSalaExterna(sala: Sala): void {
-  try {
-    const existentes = obtenerSalasExternas();
-    const yaExiste = existentes.some((s) => s.id === sala.id);
-    if (yaExiste) return;
+/** Guarda una sala externa para el usuario indicado si aún no existe. */
+export function guardarSalaExterna(uid: string, sala: Sala): void {
+  if (!uid) return;
+  const existentes = obtenerSalasExternas(uid);
+  if (existentes.some((existente) => existente.id === sala.id)) return;
 
-    const nueva: SalaExterna = {
-      ...sala,
-      unirseEn: new Date().toISOString(),
-    };
-    window.localStorage.setItem(SALAS_EXTERNAS_KEY, JSON.stringify([...existentes, nueva]));
-  } catch {
-    // Silencioso: si no se puede guardar, el usuario puede unirse de nuevo con el ID
-  }
+  const nueva: SalaExterna = {
+    ...sala,
+    unirseEn: new Date().toISOString(),
+  };
+  escribirDatoUsuario(uid, CLAVES_ALMACENAMIENTO.salasExternas, JSON.stringify([...existentes, nueva]));
 }
 
-/**
- * Elimina una sala de la lista de salas externas.
- */
-export function eliminarSalaExterna(salaId: string): void {
-  try {
-    const existentes = obtenerSalasExternas();
-    window.localStorage.setItem(
-      SALAS_EXTERNAS_KEY,
-      JSON.stringify(existentes.filter((s) => s.id !== salaId))
-    );
-  } catch {
-    // Silencioso
-  }
+/** Elimina una sala externa del usuario indicado o del usuario autenticado actual. */
+export function eliminarSalaExterna(salaId: string, uid = obtenerUidAlmacenamientoActivo()): void {
+  if (!uid) return;
+  const existentes = obtenerSalasExternas(uid);
+  escribirDatoUsuario(
+    uid,
+    CLAVES_ALMACENAMIENTO.salasExternas,
+    JSON.stringify(existentes.filter((sala) => sala.id !== salaId)),
+  );
 }
 
-/**
- * Verifica si una sala es externa (se unió con ID, no la creó el usuario).
- */
-export function esSalaExterna(salaId: string): boolean {
-  try {
-    const existentes = obtenerSalasExternas();
-    return existentes.some((s) => s.id === salaId);
-  } catch {
-    return false;
-  }
+export function esSalaExterna(salaId: string, uid = obtenerUidAlmacenamientoActivo()): boolean {
+  return uid ? obtenerSalasExternas(uid).some((sala) => sala.id === salaId) : false;
 }

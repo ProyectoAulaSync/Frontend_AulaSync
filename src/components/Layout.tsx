@@ -1,5 +1,5 @@
 import { BookOpen, LogOut, PanelLeftClose, PanelLeftOpen, UserRound, Users, Video } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import Avatar from "./Avatar";
 import { useAuth } from "../hooks/useAuth";
@@ -8,6 +8,10 @@ import { useToast } from "../hooks/useToast";
 import { cerrarSesion } from "../services/auth";
 import { desconectar } from "../services/realtime";
 import Boton from "./Boton";
+import {
+  guardarPreferenciaMenuContraido,
+  leerPreferenciaMenuContraido,
+} from "../lib/almacenamiento";
 
 const ENLACES_NAVEGACION = [
   { to: "/panel", etiqueta: "Mis salas", etiquetaMovil: "Salas", Icono: Users, IconoLateral: Video },
@@ -23,16 +27,6 @@ const enlaceLateral = (contraido: boolean) =>
 const BOTON_ICONO =
   "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-surface-alt hover:text-ink";
 
-const CLAVE_MENU = "aulasync:menu-contraido";
-
-function leerMenuContraido(): boolean {
-  try {
-    return localStorage.getItem(CLAVE_MENU) === "1";
-  } catch {
-    return false;
-  }
-}
-
 export default function Layout() {
   const { estado, perfil } = useAuth();
   const { inCall, isJoining, leaveCall } = useCall();
@@ -43,17 +37,23 @@ export default function Layout() {
   const esPantallaPrincipal = location.pathname === "/panel" || location.pathname === "/perfil";
   const conSesion = estado === "con-sesion" && perfil !== null;
   const perfilCompleto = conSesion && perfil.profileComplete;
-  const [menuContraido, setMenuContraido] = useState(leerMenuContraido);
+  const [menuContraido, setMenuContraido] = useState(leerPreferenciaMenuContraido);
+  const uidAnterior = useRef<string | null>(perfil?.uid ?? null);
   const textoAlternar = menuContraido ? "Expandir menú" : "Contraer menú";
+
+  useEffect(() => {
+    const uidActual = perfil?.uid ?? null;
+    if (uidAnterior.current && uidAnterior.current !== uidActual) {
+      leaveCall();
+      desconectar();
+    }
+    uidAnterior.current = uidActual;
+  }, [leaveCall, perfil?.uid]);
 
   function alternarMenu() {
     const siguiente = !menuContraido;
     setMenuContraido(siguiente);
-    try {
-      localStorage.setItem(CLAVE_MENU, siguiente ? "1" : "0");
-    } catch {
-      // Sin almacenamiento, la preferencia solo dura esta visita.
-    }
+    guardarPreferenciaMenuContraido(siguiente);
   }
 
   function salir() {

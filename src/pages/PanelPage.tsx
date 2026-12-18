@@ -27,11 +27,17 @@ import { ApiError } from "../services/api";
 import { actualizarSala, eliminarSala, unirASala } from "../services/salas";
 
 export default function PanelPage() {
+  const { perfil } = useAuth();
+  return <PanelUsuario key={perfil?.uid ?? "sin-usuario"} />;
+}
+
+function PanelUsuario() {
   usePageTitle("Mis salas");
   const { perfil } = useAuth();
   const location = useLocation();
   const navegar = useNavigate();
-  const { estado, reintentar, eliminarSalaLocalmente } = useSalas();
+  const uid = perfil?.uid ?? "";
+  const { estado, reintentar, eliminarSalaLocalmente } = useSalas(uid);
   const { mostrarAviso } = useToast();
   const [mostrarCarga, setMostrarCarga] = useState(false);
   const [mostrarModalUnirSala, setMostrarModalUnirSala] = useState(false);
@@ -48,7 +54,11 @@ export default function PanelPage() {
   const [salaEntrandoId, setSalaEntrandoId] = useState("");
   const [salaEntrandoNombre, setSalaEntrandoNombre] = useState("");
   const [errorIdSala, setErrorIdSala] = useState(false);
-  const [salasExternas, setSalasExternas] = useState<SalaExterna[]>([]);
+  const [salasExternasState, setSalasExternasState] = useState<{
+    uid: string;
+    salas: SalaExterna[];
+  }>(() => ({ uid, salas: uid ? obtenerSalasExternas(uid) : [] }));
+  const salasExternas = salasExternasState.uid === uid ? salasExternasState.salas : [];
   const cargaMostradaEn = useRef<number | null>(null);
 
   useEffect(() => {
@@ -71,9 +81,12 @@ export default function PanelPage() {
     return () => window.clearTimeout(temporizador);
   }, [estado.tipo, mostrarCarga]);
 
-  useEffect(() => {
-    setSalasExternas(obtenerSalasExternas());
-  }, []);
+  function refrescarSalasExternas(uidUsuario: string) {
+    setSalasExternasState({
+      uid: uidUsuario,
+      salas: obtenerSalasExternas(uidUsuario),
+    });
+  }
 
   function reintentarSalas() {
     setMostrarCarga(false);
@@ -134,8 +147,9 @@ export default function PanelPage() {
   };
 
   const quitarSalaExterna = (salaId: string) => {
-    eliminarSalaExterna(salaId);
-    setSalasExternas(obtenerSalasExternas());
+    if (!uid) return;
+    eliminarSalaExterna(salaId, uid);
+    refrescarSalasExternas(uid);
   };
 
   const confirmarEntrarSala = () => {
@@ -412,7 +426,7 @@ export default function PanelPage() {
             cargando={uniendo}
             textoCargando="Uniendo…"
             onClick={async () => {
-              if (idSala.length === 0) {
+              if (!uid || idSala.length === 0) {
                 setErrorIdSala(true);
                 return;
               }
@@ -432,21 +446,21 @@ export default function PanelPage() {
                   );
                   if (respuesta.ok) {
                     const datos = await respuesta.json();
-                    guardarSalaExterna({
+                    guardarSalaExterna(uid, {
                       id: datos.id,
                       nombre: datos.nombre,
                       anfitrionId: datos.anfitriónId,
                     });
-                    setSalasExternas(obtenerSalasExternas());
+                    refrescarSalasExternas(uid);
                   }
                 } catch {
                   // Si no se puede obtener el nombre, guardar con el ID como nombre
-                  guardarSalaExterna({
+                  guardarSalaExterna(uid, {
                     id: idSala,
                     nombre: idSala,
                     anfitrionId: idSala,
                   });
-                  setSalasExternas(obtenerSalasExternas());
+                  refrescarSalasExternas(uid);
                 }
                 navegar(`/salas/${encodeURIComponent(idSala)}`);
               } catch {
