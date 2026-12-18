@@ -27,11 +27,17 @@ import { ApiError } from "../services/api";
 import { actualizarSala, eliminarSala, unirASala } from "../services/salas";
 
 export default function PanelPage() {
+  const { perfil } = useAuth();
+  return <PanelUsuario key={perfil?.uid ?? "sin-usuario"} />;
+}
+
+function PanelUsuario() {
   usePageTitle("Mis salas");
   const { perfil } = useAuth();
   const location = useLocation();
   const navegar = useNavigate();
-  const { estado, reintentar } = useSalas();
+  const uid = perfil?.uid ?? "";
+  const { estado, reintentar, eliminarSalaLocalmente, actualizarSalaLocalmente } = useSalas(uid);
   const { mostrarAviso } = useToast();
   const [mostrarCarga, setMostrarCarga] = useState(false);
   const [mostrarModalUnirSala, setMostrarModalUnirSala] = useState(false);
@@ -41,13 +47,21 @@ export default function PanelPage() {
   const [salaEditandoId, setSalaEditandoId] = useState("");
   const [nombreSalaEdit, setNombreSalaEdit] = useState("");
   const [materiaSalaEdit, setMateriaSalaEdit] = useState("");
+  const [guardandoSala, setGuardandoSala] = useState(false);
   const [mostrarConfirmarEliminar, setMostrarConfirmarEliminar] = useState(false);
   const [salaEliminandoId, setSalaEliminandoId] = useState("");
+  const [eliminandoSala, setEliminandoSala] = useState(false);
+  const [mostrarConfirmarAbandono, setMostrarConfirmarAbandono] = useState(false);
+  const [salaAbandonarId, setSalaAbandonarId] = useState("");
   const [mostrarModalEntrarSala, setMostrarModalEntrarSala] = useState(false);
   const [salaEntrandoId, setSalaEntrandoId] = useState("");
   const [salaEntrandoNombre, setSalaEntrandoNombre] = useState("");
   const [errorIdSala, setErrorIdSala] = useState(false);
-  const [salasExternas, setSalasExternas] = useState<SalaExterna[]>([]);
+  const [salasExternasState, setSalasExternasState] = useState<{
+    uid: string;
+    salas: SalaExterna[];
+  }>(() => ({ uid, salas: uid ? obtenerSalasExternas(uid) : [] }));
+  const salasExternas = salasExternasState.uid === uid ? salasExternasState.salas : [];
   const cargaMostradaEn = useRef<number | null>(null);
 
   useEffect(() => {
@@ -70,9 +84,12 @@ export default function PanelPage() {
     return () => window.clearTimeout(temporizador);
   }, [estado.tipo, mostrarCarga]);
 
-  useEffect(() => {
-    setSalasExternas(obtenerSalasExternas());
-  }, []);
+  function refrescarSalasExternas(uidUsuario: string) {
+    setSalasExternasState({
+      uid: uidUsuario,
+      salas: obtenerSalasExternas(uidUsuario),
+    });
+  }
 
   function reintentarSalas() {
     setMostrarCarga(false);
@@ -94,15 +111,12 @@ export default function PanelPage() {
     estado.error instanceof ApiError &&
     estado.error.status === 403 &&
     estado.error.code === "PROFILE_INCOMPLETE";
-  const mostrarCrearSalaArriba =
-    estado.tipo !== "listo" ||
-    mostrarCarga ||
-    estado.salas.length > 0;
-
   const guardarNombreSala = async () => {
-    if (!perfil || !nombreSalaEdit.trim() || !salaEditandoId) return;
+    if (!perfil || !nombreSalaEdit.trim() || !salaEditandoId || guardandoSala) return;
+    setGuardandoSala(true);
     try {
-      await actualizarSala(salaEditandoId, nombreSalaEdit.trim());
+      const salaActualizada = await actualizarSala(salaEditandoId, nombreSalaEdit.trim());
+      actualizarSalaLocalmente(salaActualizada.id, salaActualizada.nombre);
       if (materiaSalaEdit.trim()) {
         guardarMateria(perfil.uid, salaEditandoId, materiaSalaEdit.trim());
       }
@@ -110,26 +124,42 @@ export default function PanelPage() {
       setSalaEditandoId("");
       setNombreSalaEdit("");
       setMateriaSalaEdit("");
-      reintentar();
+      mostrarAviso("Sala actualizada");
     } catch {
-      // Error manejado por peticion (ApiError)
+      mostrarAviso("No se pudo actualizar la sala. Inténtalo de nuevo.", "error");
+    } finally {
+      setGuardandoSala(false);
     }
   };
 
   const eliminarSalaConfirmada = async () => {
-    if (!salaEliminandoId) return;
+    if (!salaEliminandoId || eliminandoSala) return;
+    setEliminandoSala(true);
     try {
       await eliminarSala(salaEliminandoId);
+      eliminarSalaLocalmente(salaEliminandoId);
       setMostrarConfirmarEliminar(false);
       setSalaEliminandoId("");
+      mostrarAviso("Sala eliminada");
     } catch {
-      // Error manejado por peticion (ApiError)
+      mostrarAviso("No se pudo eliminar la sala. Inténtalo de nuevo.", "error");
+    } finally {
+      setEliminandoSala(false);
     }
   };
 
   const quitarSalaExterna = (salaId: string) => {
-    eliminarSalaExterna(salaId);
-    setSalasExternas(obtenerSalasExternas());
+    if (!uid) return;
+    eliminarSalaExterna(salaId, uid);
+    refrescarSalasExternas(uid);
+  };
+
+  const abandonarSalaConfirmada = () => {
+    if (!salaAbandonarId) return;
+    quitarSalaExterna(salaAbandonarId);
+    setMostrarConfirmarAbandono(false);
+    setSalaAbandonarId("");
+    mostrarAviso("Sala abandonada");
   };
 
   const confirmarEntrarSala = () => {
@@ -148,8 +178,12 @@ export default function PanelPage() {
             Administre sus espacios colaborativos o acceda a salas de estudio en curso.
           </p>
         </div>
-        {mostrarCrearSalaArriba && (
-          <>
+        {uid && (
+          <div
+            role="group"
+            aria-label="Acciones de salas"
+            className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center sm:gap-0"
+          >
             <Boton
               variante="neutral"
               onClick={() => {
@@ -162,12 +196,12 @@ export default function PanelPage() {
             <Link
               to="/salas/nueva"
               state={{ backgroundLocation: location }}
-              className="btn btn-primary w-full shrink-0 whitespace-nowrap sm:w-auto ml-3 sm:ml-0"
+              className="btn btn-primary w-full shrink-0 whitespace-nowrap sm:w-auto"
             >
               <Plus aria-hidden="true" className="h-5 w-5" />
               Crear sala
             </Link>
-          </>
+          </div>
         )}
       </header>
 
@@ -201,16 +235,6 @@ export default function PanelPage() {
             icono={<Users className="h-10 w-10 text-primary" />}
             titulo="Aún no tienes salas"
             texto="Crea tu primera sala o únete a una con un ID."
-            acciones={
-              <Link
-                to="/salas/nueva"
-                state={{ backgroundLocation: location }}
-                className="btn btn-primary w-full sm:w-auto"
-              >
-                <Plus aria-hidden="true" className="h-5 w-5" />
-                Crear sala
-              </Link>
-            }
           />
         )}
 
@@ -322,7 +346,10 @@ export default function PanelPage() {
                         opciones={[
                           {
                             texto: "Abandonar sala",
-                            onClick: () => quitarSalaExterna(sala.id),
+                            onClick: () => {
+                              setSalaAbandonarId(sala.id);
+                              setMostrarConfirmarAbandono(true);
+                            },
                           },
                         ]}
                       />
@@ -406,7 +433,7 @@ export default function PanelPage() {
             cargando={uniendo}
             textoCargando="Uniendo…"
             onClick={async () => {
-              if (idSala.length === 0) {
+              if (!uid || idSala.length === 0) {
                 setErrorIdSala(true);
                 return;
               }
@@ -426,21 +453,21 @@ export default function PanelPage() {
                   );
                   if (respuesta.ok) {
                     const datos = await respuesta.json();
-                    guardarSalaExterna({
+                    guardarSalaExterna(uid, {
                       id: datos.id,
                       nombre: datos.nombre,
                       anfitrionId: datos.anfitriónId,
                     });
-                    setSalasExternas(obtenerSalasExternas());
+                    refrescarSalasExternas(uid);
                   }
                 } catch {
                   // Si no se puede obtener el nombre, guardar con el ID como nombre
-                  guardarSalaExterna({
+                  guardarSalaExterna(uid, {
                     id: idSala,
                     nombre: idSala,
                     anfitrionId: idSala,
                   });
-                  setSalasExternas(obtenerSalasExternas());
+                  refrescarSalasExternas(uid);
                 }
                 navegar(`/salas/${encodeURIComponent(idSala)}`);
               } catch {
@@ -495,10 +522,44 @@ export default function PanelPage() {
           </Boton>
           <Boton
             variante="primary"
-            disabled={!nombreSalaEdit.trim()}
+            disabled={!nombreSalaEdit.trim() || guardandoSala}
+            cargando={guardandoSala}
+            textoCargando="Guardando…"
             onClick={guardarNombreSala}
           >
             Guardar cambios
+          </Boton>
+        </div>
+      </ModalBase>
+
+      <ModalBase
+        abierto={mostrarConfirmarAbandono}
+        titulo="Abandonar sala"
+        descripcion="La sala se quitará de tu lista. Podrás volver a unirte si tienes su ID."
+        claseOverlay="bg-black/40 backdrop-blur-sm"
+        claseTitulo="text-lg font-semibold text-ink"
+        claseDescripcion="mb-6 text-sm text-text-muted"
+        rol="alertdialog"
+        mostrarCerrar
+        cerrarEnTitulo
+        cerrarAlHacerClicFuera={false}
+        pantallaCompletaMovil
+        selectorFocoInicial="[data-modal-cancel]"
+        onCerrar={() => setMostrarConfirmarAbandono(false)}
+      >
+        <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+          <Boton
+            data-modal-cancel
+            variante="neutral"
+            onClick={() => {
+              setMostrarConfirmarAbandono(false);
+              setSalaAbandonarId("");
+            }}
+          >
+            Cancelar
+          </Boton>
+          <Boton variante="danger" onClick={abandonarSalaConfirmada}>
+            Abandonar sala
           </Boton>
         </div>
       </ModalBase>
@@ -526,7 +587,12 @@ export default function PanelPage() {
           >
             Cancelar
           </Boton>
-          <Boton variante="danger" onClick={eliminarSalaConfirmada}>
+          <Boton
+            variante="danger"
+            cargando={eliminandoSala}
+            textoCargando="Eliminando…"
+            onClick={eliminarSalaConfirmada}
+          >
             Eliminar sala
           </Boton>
         </div>

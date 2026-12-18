@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { ApiError, obtenerMiPerfil, type PerfilUsuario } from "../services/api";
 import { firebaseAuth } from "../services/firebase";
 import { conectar, desconectar } from "../services/realtime";
+import { sincronizarAlmacenamientoUsuario } from "../lib/almacenamiento";
 import { AuthContext, type AuthContextValor, type EstadoSesion } from "./auth-context";
 
 // Mantiene la sesión de Firebase y el perfil de la API sincronizados para toda la aplicación.
@@ -11,6 +12,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   const [perfil, setPerfil] = useState<PerfilUsuario | null>(null);
   // Cada cambio de sesión o de perfil sube la versión: una respuesta lenta que llega tarde se descarta.
   const version = useRef(0);
+  const uidAutenticado = useRef<string | null | undefined>(undefined);
 
   const cargarPerfil = useCallback(async () => {
     const mia = ++version.current;
@@ -36,6 +38,21 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(
     () =>
       onAuthStateChanged(firebaseAuth, (usuario) => {
+        const uidNuevo = usuario?.uid ?? null;
+        const esPrimerEvento = uidAutenticado.current === undefined;
+        const cambioUid = !esPrimerEvento && uidAutenticado.current !== uidNuevo;
+        uidAutenticado.current = uidNuevo;
+
+        if (esPrimerEvento || cambioUid) {
+          sincronizarAlmacenamientoUsuario(uidNuevo);
+        }
+
+        if (cambioUid) {
+          version.current++;
+          setPerfil(null);
+          setEstado(uidNuevo ? "cargando" : "sin-sesion");
+        }
+
         if (!usuario) {
           version.current++;
           setPerfil(null);
