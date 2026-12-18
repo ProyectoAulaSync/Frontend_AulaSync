@@ -35,8 +35,21 @@ export function useSalas(uid: string) {
     );
   }, [uid]);
 
+  const actualizarSalaLocalmente = useCallback((salaId: string, nombre: string) => {
+    setEstado((actual) =>
+      actual.uid === uid && actual.tipo === "listo"
+        ? {
+            ...actual,
+            salas: actual.salas.map((sala) =>
+              sala.id === salaId ? { ...sala, nombre } : sala,
+            ),
+          }
+        : actual,
+    );
+  }, [uid]);
+
   const estadoVisible: EstadoSalas =
     estado.uid === uid ? estado : { uid, tipo: "cargando" };
 
-  return { estado: estadoVisible, reintentar, eliminarSalaLocalmente };
+  return { estado: estadoVisible, reintentar, eliminarSalaLocalmente, actualizarSalaLocalmente };
 }
